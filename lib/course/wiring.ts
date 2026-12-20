@@ -96,11 +96,14 @@ export function wiringProgress(circuit: Circuit, lesson: string): WiringProgress
   return { done, missing, complete: missing.length === 0 };
 }
 
-/** "Wire it for me": adds the missing wires, spreading GND wires over the Uno's three GND pins. */
-export function wireItForMe(circuit: Circuit, lesson: string): void {
+/**
+ * "Wire it for me": adds the missing wires. `pickGnd` chooses which Uno GND pin a ground
+ * wire uses (the bench picks the nearest); by default they are spread over all three.
+ */
+export function wireItForMe(circuit: Circuit, lesson: string, pickGnd?: (partPin: PinRef) => PinRef): void {
   let gnd = 0;
   for (const c of wiringProgress(circuit, lesson).missing) {
-    const a: PinRef = c.a === "uno:GND" ? `uno:GND${(gnd++ % 3) + 1}` : c.a;
+    const a: PinRef = c.a === "uno:GND" ? (pickGnd?.(c.b) ?? `uno:GND${(gnd++ % 3) + 1}`) : c.a;
     circuit.connect(a, c.b);
   }
 }

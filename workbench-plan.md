@@ -132,6 +132,8 @@ Students can't change the code in v1.0, so no compiler or emulator is needed yet
 
 ## W9. Visual identity: DECIDED 2026-12-20
 
+**Direction (built 2026-12-20):** the bench is a green self-healing cutting mat; jumper wires are red for power, black for GND, bright colours for signals; paper `#EEF2EF` panels, slate ink `#17262B`, jumper yellow `#F5C518` as the one action colour; Atkinson Hyperlegible Next (text) and Mono (code), Bricolage Grotesque for lesson titles; the parts drawer runs under the bench.
+
 The site gets its **own** name, look and 3D style. It does not copy the reference site's branding, layout or text.
 
 - **Name (user, 2026-12-20):** **iCodeJuniors**.
@@ -144,7 +146,7 @@ The site gets its **own** name, look and 3D style. It does not copy the referenc
 
 1. ✅ 2026-12-20 Scaffold Next.js + R3F, check the static export. (Vercel: the user connects the repo.)
 2. ✅ 2026-12-20 Pin-state model + wiring engine (click pin → pin, connection checks), tested without 3D: `lib/sim/` (parts, circuit, runtime, devices) and `lib/course/wiring.ts`, `npm test`.
-3. 3D bench: Uno model, part tray, placing parts, wires, top view, full screen.
+3. ✅ 2026-12-20 3D bench: Uno model, the 8 part models at fixed spots on the standard bench, parts drawer, click-to-wire jumper wires (colour by role, nearest GND for "Wire it for me"), wiring checklist and problems, Code tab, top view, full screen. Free placement of parts (drag) is left for later.
 4. Parts one by one (model + pins + behaviour), in lesson order.
 5. Lesson engine: steps, "Show me", "Wire it for me", Run, Code and Serial tabs.
 6. Lessons 1–11 + free build.

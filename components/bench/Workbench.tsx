@@ -1,0 +1,226 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import type { LessonInfo } from "@/lib/course/lessons";
+import { getPart } from "@/lib/sim/parts";
+import { LESSON_WIRING, type Connection } from "@/lib/course/wiring";
+import { BenchStore, pinHint, useBench } from "./benchStore";
+import type { HoverInfo } from "./BenchScene";
+
+// three.js needs the browser (WebGL), so the 3D scene is never prerendered.
+const BenchScene = dynamic(() => import("./BenchScene"), {
+  ssr: false,
+  loading: () => <div className="grid h-full place-items-center text-sm text-paper/80">Setting out the bench…</div>,
+});
+
+type Tab = "wiring" | "code";
+
+function ToolButton({ children, onClick, pressed, primary }: { children: React.ReactNode; onClick: () => void; pressed?: boolean; primary?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={pressed}
+      className={`h-9 rounded-md px-3 text-sm font-semibold transition-colors ${
+        primary
+          ? "bg-jumper text-ink hover:bg-jumper-dark"
+          : pressed
+            ? "bg-ink text-paper"
+            : "border border-line bg-paper text-ink hover:bg-paper-2"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
+  const [store] = useState(() => new BenchStore(lessons[0].id));
+  const snap = useBench(store);
+  const [tab, setTab] = useState<Tab>("wiring");
+  const frame = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [hover, setHover] = useState<HoverInfo>(null);
+  const lesson = lessons.find((l) => l.id === snap.lesson) ?? lessons[0];
+  const { progress, issues, circuit } = snap;
+  const errors = issues.filter((i) => i.level === "error");
+  const warnings = issues.filter((i) => i.level === "warning");
+
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === frame.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+
+  const toggleFull = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else frame.current?.requestFullscreen();
+  };
+
+  const total = progress.done.length + progress.missing.length;
+  const benchParts = snap.parts.filter((p) => p.partId !== "uno");
+
+  return (
+    <div ref={frame} className={`flex flex-col bg-paper ${full ? "h-screen" : "h-[calc(100dvh-4rem)] min-h-[640px]"}`}>
+      {/* toolbar */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-muted">Lesson</span>
+          <select
+            className="h-9 rounded-md border border-line bg-paper px-2 font-semibold"
+            value={snap.lesson}
+            onChange={(e) => store.setLesson(e.target.value)}
+          >
+            {lessons.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.number}. {l.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {total > 0 && !progress.complete && <ToolButton onClick={() => store.wireItForMe()}>Wire it for me</ToolButton>}
+          {snap.selectedWire && <ToolButton onClick={() => store.removeSelectedWire()}>Remove this wire</ToolButton>}
+          {snap.wires.length > 0 && <ToolButton onClick={() => store.removeWires()}>Remove all wires</ToolButton>}
+          <ToolButton onClick={() => store.toggleTopView()} pressed={snap.topView}>
+            Top view
+          </ToolButton>
+          <ToolButton onClick={toggleFull} pressed={full}>
+            {full ? "Exit full screen" : "Full screen"}
+          </ToolButton>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        {/* the bench */}
+        <div className="relative min-w-0 flex-1 bg-mat">
+          <BenchScene store={store} onHover={setHover} />
+          <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
+            {snap.pending
+              ? `${circuit.describe(snap.pending)} picked up. Now click the pin it should connect to (Esc cancels).`
+              : snap.selectedWire
+                ? "Wire selected. Press Delete or “Remove this wire”."
+                : "Click a pin, then the pin it should connect to."}
+          </p>
+        </div>
+        {hover && (
+          <div className="bench-tip pointer-events-none fixed z-50" style={{ left: hover.x + 14, top: hover.y + 18 }} role="tooltip">
+            <strong>{circuit.describe(hover.ref)}</strong>
+            {pinHint(circuit, hover.ref) && <span>{pinHint(circuit, hover.ref)}</span>}
+          </div>
+        )}
+
+        {/* lesson panel */}
+        <aside className="flex w-[360px] shrink-0 flex-col border-l border-line max-lg:hidden">
+          <div className="border-b border-line px-5 py-4">
+            <p className="text-sm text-muted">Lesson {lesson.number}</p>
+            <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">{lesson.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed">{lesson.goal}</p>
+          </div>
+          <div role="tablist" className="flex gap-1 border-b border-line px-3">
+            {(["wiring", "code"] as Tab[]).map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t ? "border-jumper text-ink" : "border-transparent text-muted hover:text-ink"}`}
+              >
+                {t === "wiring" ? "Wiring" : "Code"}
+              </button>
+            ))}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {tab === "wiring" ? (
+              <div className="space-y-5 px-5 py-4">
+                {total === 0 ? (
+                  <p className="text-sm">Nothing to wire: this lesson only needs the Uno and its USB cable.</p>
+                ) : (
+                  <section>
+                    <h3 className="text-sm font-semibold">
+                      {progress.complete ? "All wires in place" : `${progress.done.length} of ${total} wires in place`}
+                    </h3>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-2">
+                      <div className="h-full bg-ok transition-[width]" style={{ width: `${(progress.done.length / total) * 100}%` }} />
+                    </div>
+                    <ol className="mt-3 space-y-2">
+                      {[...progress.done.map((c) => ({ c, ok: true })), ...progress.missing.map((c) => ({ c, ok: false }))]
+                        .sort((x, y) => (lessonOrder(lesson.id, x.c) ?? 0) - (lessonOrder(lesson.id, y.c) ?? 0))
+                        .map(({ c, ok }) => (
+                          <li key={c.a + c.b} className="flex gap-2 text-sm">
+                            <span aria-hidden className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${ok ? "bg-ok text-paper" : "border border-line"}`}>
+                              {ok ? "✓" : ""}
+                            </span>
+                            <span>
+                              <span className="font-semibold">
+                                Uno {c.a.split(":")[1]} → {circuit.describe(c.b)}
+                              </span>
+                              {c.why && <span className="block text-muted">{c.why}</span>}
+                              <span className="sr-only">{ok ? "(done)" : "(not yet)"}</span>
+                            </span>
+                          </li>
+                        ))}
+                    </ol>
+                  </section>
+                )}
+
+                {errors.length > 0 && (
+                  <section>
+                    <h3 className="text-sm font-semibold text-problem">Fix before running</h3>
+                    <ul className="mt-2 space-y-2">
+                      {errors.map((i, n) => (
+                        <li key={n} className="rounded-md border border-problem/30 bg-problem/5 px-3 py-2 text-sm">
+                          {i.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {warnings.length > 0 && (
+                  <section>
+                    <h3 className="text-sm font-semibold text-warn">Check these</h3>
+                    <ul className="mt-2 space-y-2">
+                      {warnings.map((i, n) => (
+                        <li key={n} className="rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
+                          {i.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
+            ) : (
+              <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-relaxed">
+                <code>{lesson.code}</code>
+              </pre>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* the parts drawer: one compartment per part on the bench */}
+      <div className="border-t border-line bg-paper-2 px-4 py-2">
+        <div className="flex gap-px overflow-x-auto rounded-md border border-line bg-line">
+          <div className="min-w-44 flex-1 bg-paper px-3 py-2">
+            <p className="text-sm font-semibold">Arduino Uno R3</p>
+            <p className="text-xs text-muted">{getPart("uno").summary}</p>
+          </div>
+          {benchParts.map((p) => (
+            <div key={p.id} className="min-w-44 flex-1 bg-paper px-3 py-2">
+              <p className="text-sm font-semibold">{getPart(p.partId).name}</p>
+              <p className="text-xs text-muted">{getPart(p.partId).summary}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Keep the checklist in the lesson's own order. */
+function lessonOrder(lesson: string, c: Connection): number | undefined {
+  const i = LESSON_WIRING[lesson]?.indexOf(c);
+  return i === undefined || i < 0 ? undefined : i;
+}
