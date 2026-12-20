@@ -9,7 +9,7 @@ v1 is a **proof of concept**: a new, Uno-native Arduino course, tested on the be
 | # | Point | Status |
 |---|---|---|
 | W1 | Which course runs on the bench | ✅ DECIDED 2026-12-20: option D, a new Uno course |
-| W2 | Lesson list for v1 | ✅ APPROVED 2026-12-20 (lessons 1–3 approved; 4–11 reviewed by the author 2026-12-20) |
+| W2 | Lesson list for v1 | ✅ APPROVED 2026-12-20 (all 11 lessons approved 2026-12-20) |
 | W3 | Standard bench (parts + pin map) | ✅ APPROVED 2026-12-20 |
 | W4 | Code style | ✅ APPROVED 2026-12-20: plain Arduino |
 | W5 | How v1.0 simulates (code is read-only) | ✅ APPROVED 2026-12-20: option A, scripted behaviour per lesson |
@@ -59,7 +59,7 @@ Only 4 of its 11 lessons port cleanly to a bare Uno. The options were:
 | 10 | A tiny screen | OLED, HC-SR04 | I²C, the `Adafruit_SSD1306` library, drawing text and bars | ✍️ draft |
 | 11 | Project: servo radar | servo, HC-SR04, buzzer, OLED, button | `enum` + `switch` state machine, combining everything | ✍️ draft |
 
-Lessons 1–3 approved 2026-12-20. Lessons 4–11 written 2026-12-20, waiting for review.
+Lessons 1–3 approved 2026-12-20. Lessons 4–11 approved 2026-12-20.
 
 ## W3. Standard bench: APPROVED 2026-12-20
 
