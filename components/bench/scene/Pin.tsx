@@ -19,6 +19,20 @@ const RING: Record<PinLook, string | null> = {
 /** Markers are only drawn: the pointer goes through them to the pin's own hit box. */
 const noHit = () => null;
 
+/**
+ * The invisible hit boxes: one material and one geometry per size for all ~500 pins.
+ * `visible: false` on the material means three.js never draws them (no draw call each),
+ * while raycasting, which ignores material visibility, still finds them for clicks.
+ */
+const HIT_MATERIAL = new THREE.MeshBasicMaterial({ visible: false });
+const hitGeometries = new Map<string, THREE.BoxGeometry>();
+function hitGeometry(size: Vec3): THREE.BoxGeometry {
+  const key = size.join(",");
+  let g = hitGeometries.get(key);
+  if (!g) hitGeometries.set(key, (g = new THREE.BoxGeometry(...size)));
+  return g;
+}
+
 /** "Show me": a bright ring that grows and fades over a pin, again and again. */
 function HintPulse() {
   const ring = useRef<THREE.Mesh>(null);
@@ -77,6 +91,8 @@ export default function Pin({
     <group position={pos}>
       {/* generous invisible hit area: pins are only 2.54 mm apart */}
       <mesh
+        geometry={hitGeometry(hit)}
+        material={HIT_MATERIAL}
         onPointerOver={(e) => {
           e.stopPropagation();
           setHover(true);
@@ -97,10 +113,7 @@ export default function Pin({
           e.stopPropagation();
           onClick();
         }}
-      >
-        <boxGeometry args={hit} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
+      />
       {look === "hint" && <HintPulse />}
       {ring && (
         <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noHit}>
