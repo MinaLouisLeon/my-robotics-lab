@@ -9,6 +9,7 @@ import { Runner, useRunInfo } from "./runner";
 import { InputsPanel, SerialMonitor } from "./RunPanels";
 import StepsPanel from "./StepsPanel";
 import { FreePanel, PartsTray } from "./FreeBuild";
+import WiresPanel from "./WiresPanel";
 import { FREE } from "@/lib/bench/free";
 import { wiringProgress } from "@/lib/course/wiring";
 import { PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, setPanelWidth, usePanelWidth } from "./panelWidth";
@@ -219,9 +220,13 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
 
       <div className="flex min-h-0 flex-1">
         {/* the bench */}
-        <div className="relative min-w-0 flex-1 bg-mat">
+        <div
+          className="relative min-w-0 flex-1 bg-mat"
+          role="region"
+          aria-label="3D bench. Use the mouse to wire and move parts; with the keyboard, use the wires list on the side panel."
+        >
           <BenchScene store={store} runner={runner} onHover={setHover} wheelZoom={full} onPlainWheel={onPlainWheel} />
-          <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
+          <p role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
             {run.note && !snap.pending
               ? run.note
               : snap.pending
@@ -317,6 +322,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                     </section>
                   )}
                   <InputsPanel runner={runner} parts={snap.parts} nameOf={(id) => circuit.nameOf(id)} />
+                  <WiresPanel snap={snap} store={store} />
                 </div>
               </div>
             ) : tab === "code" ? (

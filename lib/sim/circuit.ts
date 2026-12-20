@@ -87,7 +87,11 @@ export class Circuit {
     const part = this.parts.get(inst);
     if (!part) return r;
     const def = getPin(part.partId, pin);
-    if (part.partId === "breadboard") return def.id.match(/^[TB][PN]/) ? `Breadboard ${def.label}` : `Breadboard ${def.id}`;
+    if (part.partId === "breadboard") {
+      const rail = def.id.match(/^([TB])([PN])(\d+)$/);
+      if (!rail) return `Breadboard ${def.id}`;
+      return `Breadboard ${rail[2] === "P" ? "+" : "−"} rail (${rail[1] === "T" ? "top" : "bottom"}), hole ${rail[3]}`;
+    }
     const name = part.partId === "uno" ? "Uno" : this.nameOf(inst);
     return `${name} ${def.kind === "gnd" && part.partId === "uno" ? "GND" : def.id}`;
   }

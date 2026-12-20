@@ -261,16 +261,38 @@ export class BenchStore {
       this.pending = null;
       this.changed();
     } else {
-      const why = this.circuit.whyNot(this.pending, r);
-      if (why) {
-        this.notice = why;
-        this.changed();
-        return;
-      }
-      this.circuit.connect(this.pending, r);
-      this.pending = null;
-      this.circuitChanged();
+      this.tryConnect(this.pending, r); // when it fails, the wire stays picked up: try another pin
     }
+  }
+
+  /** Adds a wire, or says why not (the same messages for clicks and the keyboard). */
+  private tryConnect(a: PinRef, b: PinRef): boolean {
+    const why = this.circuit.whyNot(a, b);
+    if (why) {
+      this.notice = why;
+      this.changed();
+      return false;
+    }
+    this.circuit.connect(a, b);
+    this.pending = null;
+    this.notice = `Wire added: ${this.circuit.describe(a)} → ${this.circuit.describe(b)}.`;
+    this.circuitChanged();
+    return true;
+  }
+
+  /** The keyboard way to add a wire (the wires list on the side panel). */
+  connectPins(a: PinRef, b: PinRef): boolean {
+    this.clearPicks();
+    return this.tryConnect(a, b);
+  }
+
+  removeWire(id: string) {
+    const w = this.circuit.wires.find((x) => x.id === id);
+    if (!w) return;
+    this.circuit.disconnect(id);
+    if (this.selectedWire === id) this.selectedWire = null;
+    this.notice = `Wire removed: ${this.circuit.describe(w.a)} → ${this.circuit.describe(w.b)}.`;
+    this.circuitChanged();
   }
 
   private justDragged() {

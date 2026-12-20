@@ -58,4 +58,28 @@ describe("bench store: free build", () => {
     const at = s.getSnapshot().parts.map((p) => `${p.at.x},${p.at.z}`);
     expect(new Set(at).size).toBe(at.length);
   });
+
+  it("adds and removes wires from the keyboard, with the same messages as clicks", () => {
+    const s = new BenchStore("lesson03_buttons");
+    expect(s.connectPins("uno:D13", "led:SIG")).toBe(true);
+    expect(s.getSnapshot().notice).toBe("Wire added: Uno D13 → 5 mm LED module SIG.");
+    expect(s.connectPins("uno:D13", "button:OUT")).toBe(false);
+    expect(s.getSnapshot().notice).toMatch(/Uno D13 already has a wire/);
+    expect(s.connectPins("uno:5V", "breadboard:BP3")).toBe(true);
+    expect(s.getSnapshot().notice).toBe("Wire added: Uno 5V → Breadboard + rail (bottom), hole 3.");
+    const id = s.getSnapshot().wires[0].id;
+    s.removeWire(id);
+    expect(s.getSnapshot().wires).toHaveLength(1);
+  });
+
+  it("a failed click keeps the wire picked up", () => {
+    const s = new BenchStore("lesson03_buttons");
+    s.connectPins("uno:D13", "led:SIG");
+    s.clickPin("uno:D2");
+    s.clickPin("led:SIG"); // taken
+    expect(s.getSnapshot().pending).toBe("uno:D2");
+    s.clickPin("button:OUT");
+    expect(s.getSnapshot().pending).toBeNull();
+    expect(s.getSnapshot().wires).toHaveLength(2);
+  });
 });
