@@ -142,8 +142,8 @@ The site gets its **own** name, look and 3D style. It does not copy the referenc
 
 ## Build order
 
-1. Scaffold Next.js + R3F, check the static export, deploy an empty page to Vercel.
-2. Pin-state model + wiring engine (click pin → pin, connection checks), tested without 3D.
+1. ✅ 2026-12-20 Scaffold Next.js + R3F, check the static export. (Vercel: the user connects the repo.)
+2. ✅ 2026-12-20 Pin-state model + wiring engine (click pin → pin, connection checks), tested without 3D: `lib/sim/` (parts, circuit, runtime, devices) and `lib/course/wiring.ts`, `npm test`.
 3. 3D bench: Uno model, part tray, placing parts, wires, top view, full screen.
 4. Parts one by one (model + pins + behaviour), in lesson order.
 5. Lesson engine: steps, "Show me", "Wire it for me", Run, Code and Serial tabs.
