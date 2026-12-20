@@ -286,7 +286,7 @@ export default function BenchScene({
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "Escape") store.cancel();
-      if (e.key === "Delete" || e.key === "Backspace") store.removeSelectedWire();
+      if (e.key === "Delete" || e.key === "Backspace") store.removeSelected();
       if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey) {
         const id = store.getSnapshot().selectedPart;
         if (id) store.rotatePart(id);

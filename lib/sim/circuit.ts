@@ -8,7 +8,7 @@ import { getPart, getPin, type PinDef, type PinKind } from "./parts";
 export type PinRef = `${string}:${string}`;
 
 export interface PartInstance {
-  id: string; // unique on the bench, e.g. "led" (the standard bench has one of each)
+  id: string; // unique on the bench, e.g. "led"; in free build a second one is "led-2"
   partId: string; // which PartDef, e.g. "led"
 }
 
@@ -50,7 +50,7 @@ export class Circuit {
   private nextWire = 1;
   private netCache: { nets: PinRef[][]; byPin: Map<PinRef, PinRef[]> } | null = null;
 
-  constructor(parts: PartInstance[] = []) {
+  constructor(parts: readonly PartInstance[] = []) {
     for (const p of parts) this.addPart(p);
   }
 
@@ -88,8 +88,16 @@ export class Circuit {
     if (!part) return r;
     const def = getPin(part.partId, pin);
     if (part.partId === "breadboard") return def.id.match(/^[TB][PN]/) ? `Breadboard ${def.label}` : `Breadboard ${def.id}`;
-    const name = part.partId === "uno" ? "Uno" : getPart(part.partId).name;
+    const name = part.partId === "uno" ? "Uno" : this.nameOf(inst);
     return `${name} ${def.kind === "gnd" && part.partId === "uno" ? "GND" : def.id}`;
+  }
+
+  /** A part's name for people: "5 mm LED module", or "5 mm LED module 2" for instance "led-2". */
+  nameOf(instance: string): string {
+    const part = this.parts.get(instance);
+    if (!part) return instance;
+    const name = getPart(part.partId).name;
+    return instance.startsWith(part.partId + "-") ? `${name} ${instance.slice(part.partId.length + 1)}` : name;
   }
 
   // ---------- wires ----------
@@ -337,7 +345,7 @@ export class Circuit {
     return { parts: this.partList, wires: [...this.wireList] };
   }
 
-  static fromJSON(data: { parts: PartInstance[]; wires: { a: PinRef; b: PinRef }[] }): Circuit {
+  static fromJSON(data: { parts: readonly PartInstance[]; wires: readonly { a: PinRef; b: PinRef }[] }): Circuit {
     const c = new Circuit(data.parts);
     for (const w of data.wires) c.connect(w.a, w.b);
     return c;

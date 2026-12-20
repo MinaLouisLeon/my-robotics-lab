@@ -9,7 +9,7 @@ v1 is a **proof of concept**: a new, Uno-native Arduino course, tested on the be
 | # | Point | Status |
 |---|---|---|
 | W1 | Which course runs on the bench | ✅ DECIDED 2026-12-20: option D, a new Uno course |
-| W2 | Lesson list for v1 | ✅ APPROVED 2026-12-20 (lessons 1–3 approved; 4–11 written, waiting for review) |
+| W2 | Lesson list for v1 | ✅ APPROVED 2026-12-20 (lessons 1–3 approved; 4–11 reviewed by the author 2026-12-20) |
 | W3 | Standard bench (parts + pin map) | ✅ APPROVED 2026-12-20 |
 | W4 | Code style | ✅ APPROVED 2026-12-20: plain Arduino |
 | W5 | How v1.0 simulates (code is read-only) | ✅ APPROVED 2026-12-20: option A, scripted behaviour per lesson |
@@ -150,6 +150,6 @@ The site gets its **own** name, look and 3D style. It does not copy the referenc
 2. ✅ 2026-12-20 Pin-state model + wiring engine (click pin → pin, connection checks), tested without 3D: `lib/sim/` (parts, circuit, runtime, devices) and `lib/course/wiring.ts`, `npm test`.
 3. ✅ 2026-12-20 3D bench: Uno model, the 8 part models at fixed spots on the standard bench, parts drawer, click-to-wire jumper wires (colour by role, nearest GND for "Wire it for me"), wiring checklist and problems, Code tab, top view, full screen. Then (3b, after review): drag to move and R to rotate parts, half-size breadboard with rails (one wire per Uno pin), studio lighting and detailed models.
 4. ✅ 2026-12-20 Parts working on the bench: every part responds to the running sketch (LED and RGB glow, buzzer sound and rings, servo arm, OLED pixels in the real Adafruit font, the Uno's L and TX LEDs) and the inputs work by hand (hold the button, drag the knob, hand over the sensor) or from the side panel. Each part works only when wired right.
-5. Lesson engine: ✅ 2026-12-20 Run / Stop with each lesson's scripted behaviour (`lib/course/behaviours.ts`, tested per lesson), Serial Monitor tab, Sound on/off, Run blocked by wiring errors. Still to do: lesson steps and "Show me".
-6. Lessons 1–11 + free build.
+5. Lesson engine: ✅ 2026-12-20 Run / Stop with each lesson's scripted behaviour (`lib/course/behaviours.ts`, tested per lesson), Serial Monitor tab, Sound on/off, Run blocked by wiring errors. ✅ Lesson steps with "Show me" and "Wire this one for me".
+6. Lessons 1–11 + free build. ✅ 2026-12-20 Free build ("Your own" in the lesson menu): parts tray under the bench (up to 4 of each module, one breadboard), add / move / remove parts, the same wiring checks, run any lesson's sketch once its wires are in (it drives the first part of each kind; more parts share a pin through the breadboard), saved in the browser and kept apart from the lesson bench.
 7. Polish (sound, accessibility, mobile fallback), then release v1.0.

@@ -5,6 +5,33 @@ import { Circuit, type Issue, type PinRef } from "@/lib/sim/circuit";
 import { getPin } from "@/lib/sim/parts";
 import { benchFor, lessonParts, planWires, wireConnection, wireItForMe, wiringProgress, type Connection, type WiringProgress } from "@/lib/course/wiring";
 import { HOME, pinPosition, type Placement, type Vec3, type WireRole } from "@/lib/bench/layout";
+import { FREE, findSpot, maxOf, nextInstanceId } from "@/lib/bench/free";
+
+/** A free build, as kept in the browser between visits. */
+interface SavedBuild {
+  parts: { id: string; partId: string }[];
+  wires: { a: PinRef; b: PinRef }[];
+  placements: Record<string, Placement>;
+}
+const SAVE_KEY = "icj.freeBuild.v1";
+
+function emptyBuild(): SavedBuild {
+  return { parts: [{ id: "uno", partId: "uno" }, { id: "breadboard", partId: "breadboard" }], wires: [], placements: {} };
+}
+
+function loadBuild(): SavedBuild {
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const b = JSON.parse(raw) as SavedBuild;
+      Circuit.fromJSON(b); // throws if it no longer makes sense (a part that was renamed…)
+      if (b.parts.some((p) => p.partId === "uno")) return b;
+    }
+  } catch {
+    // a broken save: start again
+  }
+  return emptyBuild();
+}
 
 /** Everything the bench UI shows. */
 export interface BenchSnapshot {
@@ -49,6 +76,10 @@ export class BenchStore {
   private hintCount = 0;
   /** When the last drag ended: the click the browser sends right after must not deselect the part. */
   private dragEndedAt = -Infinity;
+  /** While in free build: the lesson bench to go back to. While in a lesson: the free build, once there has been one. */
+  private parked: { circuit: Circuit; placements: Map<string, Placement> } | null = null;
+  private freeBuild: SavedBuild | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<() => void>();
   private derived!: Pick<BenchSnapshot, "wires" | "issues" | "progress">;
   private snap!: BenchSnapshot;
@@ -98,22 +129,120 @@ export class BenchStore {
       hint: this.hint,
     };
     if (notify) for (const fn of this.listeners) fn();
+    if (this.lesson === FREE) this.scheduleSave();
+  }
+
+  get isFree() {
+    return this.lesson === FREE;
+  }
+
+  private snapshotBuild(): SavedBuild {
+    return { ...this.circuit.toJSON(), placements: Object.fromEntries(this.placements) };
+  }
+
+  private scheduleSave() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.saveNow(), 400);
+  }
+
+  private saveNow() {
+    clearTimeout(this.saveTimer);
+    if (this.lesson !== FREE) return;
+    this.freeBuild = this.snapshotBuild();
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(this.freeBuild));
+    } catch {
+      // private mode or full: the build lasts for this visit only
+    }
+  }
+
+  private clearPicks() {
+    this.pending = null;
+    this.selectedWire = null;
+    this.selectedPart = null;
+    this.notice = null;
+    this.hintFor = null;
   }
 
   /** Switch lesson: the lesson's parts on the bench, wires kept where both ends still exist. */
   setLesson(lesson: string) {
-    const old = this.circuit.wires;
+    if (lesson === this.lesson) return;
+    this.clearPicks();
+    if (lesson === FREE) {
+      // park the lesson bench, bring out the free build (from this visit, or the last one)
+      this.parked = { circuit: this.circuit, placements: this.placements };
+      const b = this.freeBuild ?? loadBuild();
+      this.lesson = FREE;
+      this.circuit = Circuit.fromJSON(b);
+      this.placements = new Map(Object.entries(b.placements));
+      this.circuitChanged();
+      return;
+    }
+    let old = this.circuit.wires;
+    if (this.lesson === FREE) {
+      this.saveNow();
+      old = this.parked?.circuit.wires ?? [];
+      this.placements = this.parked?.placements ?? new Map();
+      this.parked = null;
+    }
     this.lesson = lesson;
     this.circuit = benchFor(lesson);
     const ids = new Set(lessonParts(lesson));
     for (const w of old) {
       if (ids.has(w.a.split(":")[0]) && ids.has(w.b.split(":")[0])) this.circuit.connect(w.a, w.b);
     }
-    this.pending = null;
-    this.selectedWire = null;
-    this.selectedPart = null;
-    this.notice = null;
-    this.hintFor = null;
+    this.circuitChanged();
+  }
+
+  /** Free build: put one more of a part on the bench, in a free spot. */
+  addPart(partId: string) {
+    if (!this.isFree) return;
+    const parts = this.circuit.partList;
+    const have = parts.filter((p) => p.partId === partId).length;
+    this.clearPicks();
+    if (have >= maxOf(partId)) {
+      this.notice = maxOf(partId) === 1 ? "There is already one on the bench." : `That is ${have} already: the most this bench takes.`;
+      this.changed();
+      return;
+    }
+    const id = nextInstanceId(parts, partId);
+    const at = partId === "breadboard" && !this.overlapsHome("breadboard") ? HOME.breadboard : findSpot(partId, this.snap.parts);
+    // a new circuit object, so the runner and the 3D scene see a new bench
+    this.circuit = Circuit.fromJSON({ parts: [...parts, { id, partId }], wires: this.circuit.wires });
+    this.placements.set(id, at);
+    this.selectedPart = id;
+    this.circuitChanged();
+  }
+
+  private overlapsHome(id: string) {
+    const home = HOME[id];
+    return this.snap.parts.some((p) => Math.hypot(p.at.x - home.x, p.at.z - home.z) < 6);
+  }
+
+  /** Free build: take a part off the bench, with its wires. The Uno stays. */
+  removePart(id: string) {
+    if (!this.isFree || id === "uno") return;
+    const c = Circuit.fromJSON(this.circuit.toJSON());
+    c.removePart(id);
+    this.circuit = c;
+    this.placements.delete(id);
+    this.clearPicks();
+    this.circuitChanged();
+  }
+
+  /** Delete key: the selected wire, or (free build) the selected part. */
+  removeSelected() {
+    if (this.selectedWire) this.removeSelectedWire();
+    else if (this.selectedPart && this.isFree) this.removePart(this.selectedPart);
+  }
+
+  /** Free build: everything off the bench but the Uno and the breadboard. */
+  clearBuild() {
+    if (!this.isFree) return;
+    const b = emptyBuild();
+    this.circuit = Circuit.fromJSON(b);
+    this.placements = new Map();
+    this.clearPicks();
     this.circuitChanged();
   }
 
@@ -239,7 +368,18 @@ export class BenchStore {
 
   /** Put every part back where the standard bench has it. */
   resetLayout() {
-    this.placements.clear();
+    this.placements = new Map();
+    if (this.isFree) {
+      // extra parts have no standard place: lay them out again, one by one
+      const taken: { partId: string; at: Placement }[] = [{ partId: "uno", at: HOME.uno }];
+      const parts = this.circuit.partList.filter((p) => p.id !== "uno");
+      parts.sort((a, b) => (a.partId === "breadboard" ? -1 : b.partId === "breadboard" ? 1 : 0));
+      for (const p of parts) {
+        const at = p.id === "breadboard" ? HOME.breadboard : findSpot(p.partId, taken);
+        this.placements.set(p.id, at);
+        taken.push({ partId: p.partId, at });
+      }
+    }
     this.changed();
   }
 
@@ -259,6 +399,7 @@ export class BenchStore {
   }
 
   wireItForMe() {
+    if (this.isFree) return;
     wireItForMe(this.circuit, this.lesson, this.placementOf);
     this.pending = null;
     this.notice = null;

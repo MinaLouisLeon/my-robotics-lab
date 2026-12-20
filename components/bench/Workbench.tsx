@@ -8,6 +8,9 @@ import { BenchStore, pinHint, useBench } from "./benchStore";
 import { Runner, useRunInfo } from "./runner";
 import { InputsPanel, SerialMonitor } from "./RunPanels";
 import StepsPanel from "./StepsPanel";
+import { FreePanel, PartsTray } from "./FreeBuild";
+import { FREE } from "@/lib/bench/free";
+import { wiringProgress } from "@/lib/course/wiring";
 import { PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, setPanelWidth, usePanelWidth } from "./panelWidth";
 import type { HoverInfo } from "./BenchScene";
 
@@ -106,8 +109,13 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
     clearTimeout(zoomTimer.current);
     zoomTimer.current = setTimeout(() => setZoomTip(false), 1600);
   }, []);
+  const free = snap.lesson === FREE;
   const lesson = lessons.find((l) => l.id === snap.lesson) ?? lessons[0];
+  // free build runs one of the lesson sketches, picked by the student
+  const [freeSketch, setFreeSketch] = useState("");
+  const sketch = free ? lessons.find((l) => l.id === freeSketch) : lesson;
   const { progress, issues, circuit } = snap;
+  const sketchReady = !free || (sketch !== undefined && wiringProgress(circuit, sketch.id).complete);
   const errors = issues.filter((i) => i.level === "error");
   const warnings = issues.filter((i) => i.level === "warning");
 
@@ -120,12 +128,12 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   // a wiring mistake while running (a short, two outputs on one wire): power off, like a real fuse would
   const hasErrors = errors.length > 0;
   useEffect(() => {
-    if (hasErrors && runner.running) runner.stop("Stopped: fix the problems on the Lesson tab, then press Run again.");
-  }, [hasErrors, runner]);
+    if (hasErrors && runner.running) runner.stop(`Stopped: fix the problems on the ${free ? "Build" : "Lesson"} tab, then press Run again.`);
+  }, [hasErrors, runner, free]);
 
   const toggleRun = () => {
     if (run.running) runner.stop();
-    else runner.start(snap.circuit, snap.lesson);
+    else if (sketch && sketchReady) runner.start(snap.circuit, sketch.id);
   };
 
   useEffect(() => {
@@ -153,19 +161,34 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
             value={snap.lesson}
             onChange={(e) => store.setLesson(e.target.value)}
           >
-            {lessons.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.number}. {l.title}
-              </option>
-            ))}
+            <optgroup label="Lessons">
+              {lessons.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.number}. {l.title}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Your own">
+              <option value={FREE}>Free build</option>
+            </optgroup>
           </select>
         </label>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={toggleRun}
-            disabled={!run.running && hasErrors}
-            title={!run.running && hasErrors ? "Fix the problems on the Lesson tab first" : undefined}
+            disabled={!run.running && (hasErrors || !sketchReady)}
+            title={
+              run.running
+                ? undefined
+                : hasErrors
+                  ? `Fix the problems on the ${free ? "Build" : "Lesson"} tab first`
+                  : !sketchReady
+                    ? sketch
+                      ? "Wire what the sketch needs first (see the Build tab)"
+                      : "Pick a sketch to run on the Build tab"
+                    : undefined
+            }
             className={`h-9 rounded-md px-4 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               run.running ? "bg-ink text-paper hover:bg-ink/85" : "bg-ok text-paper hover:bg-ok/85"
             }`}
@@ -180,6 +203,9 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           {total > 0 && !progress.complete && <ToolButton onClick={() => store.wireItForMe()}>Wire it for me</ToolButton>}
           {snap.selectedWire && <ToolButton onClick={() => store.removeSelectedWire()}>Remove this wire</ToolButton>}
           {snap.selectedPart && <ToolButton onClick={() => store.rotatePart(snap.selectedPart!)}>Rotate (R)</ToolButton>}
+          {free && snap.selectedPart && snap.selectedPart !== "uno" && (
+            <ToolButton onClick={() => store.removePart(snap.selectedPart!)}>Remove this part</ToolButton>
+          )}
           <ToolButton onClick={() => store.resetLayout()}>Tidy the bench</ToolButton>
           {snap.wires.length > 0 && <ToolButton onClick={() => store.removeWires()}>Remove all wires</ToolButton>}
           <ToolButton onClick={() => store.toggleTopView()} pressed={snap.topView}>
@@ -205,7 +231,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                 : snap.selectedWire
                   ? "Wire selected. Press Delete or “Remove this wire”."
                   : snap.selectedPart
-                    ? `${partName(snap.parts.find((p) => p.id === snap.selectedPart)?.partId)}: drag to move · R rotates`
+                    ? `${circuit.nameOf(snap.selectedPart)}: drag to move · R rotates${free && snap.selectedPart !== "uno" ? " · Delete removes it" : ""}`
                     : "Click a pin, then the pin it should connect to. Drag a part to move it."}
           </p>
           {zoomTip && (
@@ -225,8 +251,8 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         <aside className="relative flex shrink-0 flex-col border-l border-line max-lg:hidden" style={{ width: panelWidth }}>
           <PanelResizer width={panelWidth} />
           <div className="border-b border-line px-5 py-4">
-            <p className="text-sm text-muted">Lesson {lesson.number}</p>
-            <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">{lesson.title}</h2>
+            <p className="text-sm text-muted">{free ? "Your own circuit" : `Lesson ${lesson.number}`}</p>
+            <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">{free ? "Free build" : lesson.title}</h2>
           </div>
           <div role="tablist" className="flex gap-1 border-b border-line px-3">
             {(["lesson", "code", "serial"] as Tab[]).map((t) => (
@@ -237,7 +263,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                 onClick={() => setTab(t)}
                 className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t ? "border-jumper text-ink" : "border-transparent text-muted hover:text-ink"}`}
               >
-                {t === "lesson" ? "Lesson" : t === "code" ? "Code" : "Serial Monitor"}
+                {t === "lesson" ? (free ? "Build" : "Lesson") : t === "code" ? "Code" : "Serial Monitor"}
               </button>
             ))}
           </div>
@@ -245,6 +271,12 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "lesson" ? (
               <div>
+                {free ? (
+                  <FreePanel lessons={lessons} sketch={freeSketch} onSketch={(id) => {
+                      runner.stop();
+                      setFreeSketch(id);
+                    }} circuit={circuit} store={store} />
+                ) : (
                 <StepsPanel
                   key={lesson.id}
                   lesson={lesson}
@@ -258,6 +290,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                     if (n) store.setLesson(n.id);
                   }}
                 />
+                )}
                 <div className="space-y-5 border-t border-line px-5 py-4">
                 {errors.length > 0 && (
                     <section>
@@ -283,12 +316,12 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                       </ul>
                     </section>
                   )}
-                  <InputsPanel runner={runner} parts={snap.parts} />
+                  <InputsPanel runner={runner} parts={snap.parts} nameOf={(id) => circuit.nameOf(id)} />
                 </div>
               </div>
             ) : tab === "code" ? (
               <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-relaxed">
-                <code>{lesson.code}</code>
+                <code>{sketch ? sketch.code : "// Pick a sketch on the Build tab to see its code here."}</code>
               </pre>
             ) : (
               <SerialMonitor runner={runner} />
@@ -297,7 +330,10 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         </aside>
       </div>
 
-      {/* the parts drawer: one compartment per part on the bench */}
+      {/* the parts drawer: one compartment per part on the bench (free build: the tray to take parts from) */}
+      {free ? (
+        <PartsTray parts={snap.parts} store={store} />
+      ) : (
       <div className="border-t border-line bg-paper-2 px-4 py-2">
         <div className="flex gap-px overflow-x-auto rounded-md border border-line bg-line">
           <div className="min-w-44 flex-1 bg-paper px-3 py-2">
@@ -312,10 +348,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           ))}
         </div>
       </div>
+      )}
     </div>
   );
-}
-
-function partName(partId: string | undefined): string {
-  return partId ? getPart(partId).name : "Part";
 }

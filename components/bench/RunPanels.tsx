@@ -5,7 +5,7 @@ import { getPart } from "@/lib/sim/parts";
 import { usePartLook, useRunInfo, type Runner } from "./runner";
 
 /** The student's hands, as controls: the same inputs as on the bench, usable from the keyboard. */
-export function InputsPanel({ runner, parts }: { runner: Runner; parts: { id: string; partId: string }[] }) {
+export function InputsPanel({ runner, parts, nameOf }: { runner: Runner; parts: { id: string; partId: string }[]; nameOf: (id: string) => string }) {
   const inputs = parts.filter((p) => p.partId === "button" || p.partId === "pot" || p.partId === "hcsr04");
   if (inputs.length === 0) return null;
   return (
@@ -15,11 +15,11 @@ export function InputsPanel({ runner, parts }: { runner: Runner; parts: { id: st
       <div className="mt-2 space-y-3">
         {inputs.map((p) =>
           p.partId === "button" ? (
-            <ButtonInput key={p.id} runner={runner} id={p.id} />
+            <ButtonInput key={p.id} runner={runner} id={p.id} name={nameOf(p.id)} />
           ) : p.partId === "pot" ? (
-            <KnobInput key={p.id} runner={runner} id={p.id} />
+            <KnobInput key={p.id} runner={runner} id={p.id} name={nameOf(p.id)} />
           ) : (
-            <DistanceInput key={p.id} runner={runner} id={p.id} />
+            <DistanceInput key={p.id} runner={runner} id={p.id} name={nameOf(p.id)} />
           ),
         )}
       </div>
@@ -27,12 +27,12 @@ export function InputsPanel({ runner, parts }: { runner: Runner; parts: { id: st
   );
 }
 
-function ButtonInput({ runner, id }: { runner: Runner; id: string }) {
+function ButtonInput({ runner, id, name }: { runner: Runner; id: string; name: string }) {
   const look = usePartLook(runner, id);
   const down = (d: boolean) => runner.press(id, d);
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-sm">{getPart("button").name}</span>
+      <span className="text-sm">{name}</span>
       <button
         type="button"
         aria-pressed={look.pressed ?? false}
@@ -60,13 +60,13 @@ function ButtonInput({ runner, id }: { runner: Runner; id: string }) {
   );
 }
 
-function KnobInput({ runner, id }: { runner: Runner; id: string }) {
+function KnobInput({ runner, id, name }: { runner: Runner; id: string; name: string }) {
   const look = usePartLook(runner, id);
   const pos = look.position ?? runner.knobOf(id);
   return (
     <label className="block">
       <span className="flex justify-between text-sm">
-        <span>{getPart("pot").name}</span>
+        <span>{name}</span>
         <span className="font-mono text-muted">{Math.round(pos * 100)} %</span>
       </span>
       <input
@@ -81,7 +81,7 @@ function KnobInput({ runner, id }: { runner: Runner; id: string }) {
   );
 }
 
-function DistanceInput({ runner, id }: { runner: Runner; id: string }) {
+function DistanceInput({ runner, id, name }: { runner: Runner; id: string; name: string }) {
   const look = usePartLook(runner, id);
   const cm = look.distance === undefined ? runner.distanceOf(id) : look.distance;
   const nothing = cm === null;
@@ -89,7 +89,7 @@ function DistanceInput({ runner, id }: { runner: Runner; id: string }) {
     <div>
       <label className="block">
         <span className="flex justify-between text-sm">
-          <span>Hand in front of the sensor</span>
+          <span>Hand in front of the {name === getPart("hcsr04").name ? "sensor" : name}</span>
           <span className="font-mono text-muted">{nothing ? "nothing" : `${cm} cm`}</span>
         </span>
         <input
