@@ -124,6 +124,9 @@ export const PART_LAYOUT: Record<string, PartLayout> = {
   oled: { w: 2.8, d: 2.8, h: 0.16, header: ["GND", "VCC", "SCL", "SDA"], color: "#1d3f8f" },
 };
 
+/** The 3-pin socket at the end of the servo's lead: its height and where it lies (servo frame). */
+export const SERVO_PLUG = { h: 0.4, z: 1.25 / 2 + 0.9 };
+
 /** Height of a module's board above the mat (modules sit on short standoffs). */
 export const PART_BOARD_Y = 0.3;
 
@@ -132,9 +135,11 @@ export function partLocalPins(partId: string): { id: string; pos: Vec3 }[] {
   const L = PART_LAYOUT[partId];
   if (!L) return [];
   const n = L.header.length;
-  const top = partId === "servo" ? 0.4 : PART_BOARD_Y + L.h;
-  const z = L.d / 2 + (partId === "servo" ? 0.9 : -0.18);
-  return L.header.map((id, i) => ({ id, pos: [(i - (n - 1) / 2) * PITCH, top + PIN_H, z] }));
+  // the servo's lead ends in a female socket (SERVO_PLUG): a jumper's pin goes into its top,
+  // like the Uno's headers; every other module has male pins sticking up PIN_H
+  const top = partId === "servo" ? SERVO_PLUG.h : PART_BOARD_Y + L.h + PIN_H;
+  const z = partId === "servo" ? SERVO_PLUG.z : L.d / 2 - 0.18;
+  return L.header.map((id, i) => ({ id, pos: [(i - (n - 1) / 2) * PITCH, top, z] }));
 }
 
 // ---------- the standard bench ----------

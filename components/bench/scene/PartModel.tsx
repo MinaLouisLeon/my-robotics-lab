@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { PART_BOARD_Y, PART_LAYOUT, PITCH } from "@/lib/bench/layout";
+import { PART_BOARD_Y, PART_LAYOUT, PITCH, SERVO_PLUG } from "@/lib/bench/layout";
 import { OLED_H, OLED_W } from "@/lib/sim/runtime";
 import {
   aluminium,
@@ -14,6 +14,7 @@ import {
   cylGeo,
   epoxy,
   gold,
+  hole,
   Instanced,
   MaleHeader,
   MountHole,
@@ -502,7 +503,9 @@ function ServoBody({ angle }: { angle: number }) {
       {["#6b4226", "#d93a2b", "#f2994a"].map((c, i) => (
         <mesh key={c} position={[(i - 1) * 0.12, 0.25, L.d / 2 + 0.45]} rotation={[Math.PI / 2, 0, 0]} geometry={cylGeo(0.055, 0.9, 10)} material={plastic(c, 0.45)} />
       ))}
-      <RBox size={[0.82, 0.4, 0.32]} pos={[0, 0.2, L.d / 2 + 0.9]} radius={0.03} material={blackPlastic()} />
+      {/* the plug: a black 3-pin female socket, its holes facing up for the jumper wires */}
+      <RBox size={[0.82, SERVO_PLUG.h, 0.32]} pos={[0, SERVO_PLUG.h / 2, SERVO_PLUG.z]} radius={0.03} material={blackPlastic()} />
+      <Instanced geometry={boxGeo(0.1, 0.004, 0.1)} material={hole()} positions={[-1, 0, 1].map((i) => [i * PITCH, SERVO_PLUG.h + 0.001, SERVO_PLUG.z] as V3)} />
     </group>
   );
 }
