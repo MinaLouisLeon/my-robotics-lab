@@ -166,21 +166,29 @@ export default function StepsPanel({
           type="button"
           onClick={() => go(index - 1)}
           disabled={index === 0}
-          className="h-9 rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2 disabled:opacity-40"
+          className="h-9 shrink-0 whitespace-nowrap rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2 disabled:opacity-40"
         >
           ← Back
         </button>
         {last ? (
           next && (
-            <button type="button" onClick={onNextLesson} className="h-9 rounded-md bg-jumper px-4 text-sm font-bold text-ink hover:bg-jumper-dark">
-              Next lesson: {next.title} →
+            <button
+              type="button"
+              onClick={onNextLesson}
+              className="flex min-h-9 min-w-0 items-center gap-3 rounded-md bg-jumper px-4 py-1.5 text-left text-ink hover:bg-jumper-dark"
+            >
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold">Next lesson</span>
+                <span className="block text-sm font-bold leading-snug">{next.title}</span>
+              </span>
+              <span aria-hidden="true" className="text-base font-bold">→</span>
             </button>
           )
         ) : (
           <button
             type="button"
             onClick={() => go(index + 1)}
-            className={`h-9 rounded-md px-4 text-sm font-bold ${
+            className={`h-9 shrink-0 whitespace-nowrap rounded-md px-4 text-sm font-bold ${
               stepIsDone || step.kind === "read" ? "bg-jumper text-ink hover:bg-jumper-dark" : "border border-line text-ink hover:bg-paper-2"
             }`}
           >
