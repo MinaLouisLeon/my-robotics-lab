@@ -11,6 +11,7 @@ import {
   epoxy,
   gold,
   hole,
+  BoardArt,
   Instanced,
   MountHole,
   plastic,
@@ -24,7 +25,7 @@ import {
 } from "./kit";
 
 const { w: W, d: D, pcb: T } = UNO_SIZE;
-const TEAL = "#008b93";
+const TEAL = "#007780";
 
 /** The board outline: a rectangle with the Uno's angled corner at the back right. */
 function useBoardGeometry() {
@@ -70,7 +71,9 @@ const SILK: SilkText[] = (() => {
   t.push({ text: "DIGITAL (PWM ~)", x: 1.45, z: -1.55, size: 0.1 });
   t.push({ text: "POWER", x: 0.05, z: 1.55, size: 0.1 });
   t.push({ text: "ANALOG IN", x: 2.16, z: 1.55, size: 0.1 });
-  t.push({ text: "UNO", x: 1.55, z: -0.55, size: 0.42, weight: 800 });
+  t.push({ text: "UNO", x: 1.55, z: -0.5, size: 0.42, weight: 800 });
+  t.push({ text: "ARDUINO", x: 1.55, z: -0.98, size: 0.12, weight: 800 });
+  t.push({ text: "∞", x: 0.62, z: -0.72, size: 0.42, weight: 700 });
   t.push({ text: "R3", x: 2.75, z: -0.3, size: 0.14 });
   t.push({ text: "L", x: -0.25, z: -1.62, size: 0.08 });
   t.push({ text: "TX", x: -0.22, z: -1.38, size: 0.08 });
@@ -93,6 +96,88 @@ const SMD_R: V3[] = [
 const SMD_C: V3[] = [
   [-1.25, T + 0.035, -0.25], [-0.55, T + 0.035, 0.55], [2.6, T + 0.035, -0.95], [0.2, T + 0.035, -0.6], [-1.75, T + 0.035, 2.25],
 ];
+// tinned pads under both ends of every SMD part
+const SMD_PADS: V3[] = [...SMD_R, ...SMD_C].flatMap(([x, , z]) => [[x - 0.07, T + 0.004, z] as V3, [x + 0.07, T + 0.004, z] as V3]);
+
+/** Copper traces seen through the solder mask: a lighter teal, with tinned vias. */
+function drawUnoCopper(g: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number, px: number) {
+  const trace = (pts: [number, number][], width = 0.028) => {
+    g.strokeStyle = "rgba(120, 226, 226, 0.26)";
+    g.lineWidth = width * px;
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    g.beginPath();
+    pts.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))));
+    g.stroke();
+  };
+  const via = (x: number, z: number) => {
+    g.fillStyle = "#c9d2d4";
+    g.beginPath();
+    g.arc(X(x), Z(z), 0.034 * px, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#0c3c40";
+    g.beginPath();
+    g.arc(X(x), Z(z), 0.016 * px, 0, Math.PI * 2);
+    g.fill();
+  };
+  /** Down from a header pin, across in its own lane, then on to a chip leg, with 45° corners. */
+  const route = (fromX: number, fromZ: number, laneZ: number, toX: number, toZ: number) => {
+    const b = 0.08;
+    const s = Math.sign(toX - fromX) || 1;
+    const dz1 = Math.sign(laneZ - fromZ);
+    const dz2 = Math.sign(toZ - laneZ);
+    if (Math.abs(toX - fromX) < 2 * b) return trace([[fromX, fromZ], [fromX, laneZ], [toX, laneZ], [toX, toZ]]);
+    trace([
+      [fromX, fromZ],
+      [fromX, laneZ - dz1 * b],
+      [fromX + s * b, laneZ],
+      [toX - s * b, laneZ],
+      [toX, laneZ + dz2 * b],
+      [toX, toZ],
+    ]);
+  };
+  const legX = (i: number) => 1.15 - 1.65 + i * PITCH;
+
+  // digital pins → the chip's top row of legs
+  const digital = [...UNO_HEADERS[0].pins.map((_, i) => UNO_HEADERS[0].x0 + i * PITCH).slice(3), ...UNO_HEADERS[1].pins.map((_, i) => UNO_HEADERS[1].x0 + i * PITCH)];
+  digital.slice(0, 14).forEach((x, k) => {
+    route(x, -2.3, -1.88 + k * 0.075, legX(k), 0.52);
+    via(x, -2.3);
+  });
+  // analog pins → the chip's bottom row
+  UNO_HEADERS[3].pins.forEach((_, k) => {
+    const x = UNO_HEADERS[3].x0 + k * PITCH;
+    route(x, 2.3, 2.0 - k * 0.07, legX(13 - k), 1.48);
+    via(x, 2.3);
+  });
+  // power: wide traces from 5V and GND over to the regulator and the jack
+  const pwr = (i: number) => UNO_HEADERS[2].x0 + i * PITCH;
+  trace([[pwr(4), 2.3], [pwr(4), 2.08], [-1.4, 2.08], [-1.62, 1.86], [-1.62, 1.5]], 0.07);
+  trace([[pwr(5), 2.3], [pwr(5), 2.0], [pwr(5) + 0.12, 1.88], [0.6, 1.88]], 0.07);
+  trace([[pwr(3), 2.3], [pwr(3), 2.16], [-1.2, 2.16], [-1.45, 2.4], [-2.7, 2.4]], 0.05);
+  via(-1.62, 1.5);
+  via(0.6, 1.88);
+  // USB socket → USB chip → the main chip
+  for (let k = 0; k < 4; k++) trace([[-2.25, -1.22 + k * 0.1], [-1.62, -1.22 + k * 0.1], [-1.5, -1.12 + k * 0.08]]);
+  for (let k = 0; k < 3; k++) {
+    trace([[-0.92, -1.05 + k * 0.1], [-0.72, -1.05 + k * 0.1], [-0.6, -0.92 + k * 0.1], [-0.6, -0.4 + k * 0.08], [-0.75, -0.25 + k * 0.08], [-0.75, 0.5]]);
+    via(-0.6, -0.6 + k * 0.08);
+  }
+  // crystal → chip
+  trace([[-0.62, -0.15], [-0.62, 0.15], [-0.25, 0.4], [-0.25, 0.52]]);
+  trace([[-0.08, -0.15], [-0.08, 0.1], [0.0, 0.2], [0.0, 0.52]]);
+  // ICSP header → chip
+  for (let k = 0; k < 3; k++) trace([[3.0, -0.35 + k * PITCH], [2.75, -0.35 + k * PITCH], [2.55, -0.15 + k * PITCH], [2.55, 0.52 - (2 - k) * 0.0]]);
+  // a few stitching vias in the empty corners, as on the real board
+  for (const [x, z] of [[-2.9, 0.2], [-2.9, 0.5], [2.9, 1.2], [3.1, 2.1], [-0.4, 2.3], [1.0, -1.25], [2.2, -1.3]] as [number, number][]) via(x, z);
+}
+
+const CHIP_TEXT: SilkText[] = [
+  { text: "ATMEGA328P-PU", x: 0.1, z: -0.1, size: 0.11, weight: 700 },
+  { text: "1846", x: 0.1, z: 0.14, size: 0.08, weight: 600 },
+];
+const USB_CHIP_TEXT: SilkText[] = [{ text: "16U2", x: 0, z: 0, size: 0.075, weight: 700 }];
+const CRYSTAL_TEXT: SilkText[] = [{ text: "16.000", x: 0, z: 0, size: 0.1, weight: 700 }];
 
 /** An Arduino Uno R3, built in code. `pins` draws the clickable sockets; `lit` lights the L LED. */
 export default function UnoModel({ pins, lit }: { pins?: React.ReactNode; lit?: boolean }) {
@@ -110,7 +195,9 @@ export default function UnoModel({ pins, lit }: { pins?: React.ReactNode; lit?: 
     <group>
       {/* board */}
       <mesh geometry={board} material={solderMask(TEAL)} castShadow receiveShadow />
+      <BoardArt w={W} d={D} y={T + 0.001} draw={drawUnoCopper} />
       <Silkscreen w={W} d={D} y={T + 0.002} texts={SILK} lines={SILK_LINES} />
+      <Instanced geometry={boxGeo(0.06, 0.006, 0.1)} material={tin()} positions={SMD_PADS} />
       <MountHole pos={[-2.03, T + 0.001, 2.42]} />
       <MountHole pos={[-1.9, T + 0.001, -2.4]} />
       <MountHole pos={[3.0, T + 0.001, 1.91]} />
@@ -148,24 +235,33 @@ export default function UnoModel({ pins, lit }: { pins?: React.ReactNode; lit?: 
         <circleGeometry args={[0.1, 20]} />
       </mesh>
       <Instanced geometry={boxGeo(0.09, 0.22, 0.14)} material={tin()} positions={dipLegs} />
+      <group position={[1.15, T + 0.582, 1.0]}>
+        <Silkscreen w={3.5} d={0.7} y={0.001} texts={CHIP_TEXT} color="#aab1b8" glow={0} />
+      </group>
+      <group position={[-1.2, T + 0.092, -0.95]}>
+        <Silkscreen w={0.52} d={0.52} y={0.001} texts={USB_CHIP_TEXT} color="#9aa1a8" glow={0} />
+      </group>
+      <group position={[-0.35, T + 0.362, -0.15]}>
+        <Silkscreen w={1.0} d={0.4} y={0.001} texts={CRYSTAL_TEXT} color="#4a4f55" glow={0} />
+      </group>
 
       {/* the USB-to-serial chip and the 16 MHz crystal */}
       <RBox size={[0.55, 0.09, 0.55]} pos={[-1.2, T + 0.045, -0.95]} radius={0.02} material={epoxy()} />
       <RBox size={[1.12, 0.36, 0.46]} pos={[-0.35, T + 0.18, -0.15]} radius={0.17} material={aluminium()} />
 
-      {/* electrolytic capacitors: dark sleeve, aluminium top with its vent cross */}
-      {[-2.0, -1.38].map((x) => (
+      {/* SMD electrolytic capacitors: an aluminium can on a black base, dark mark on the negative side */}
+      {[-2.0, -1.36].map((x) => (
         <group key={x} position={[x, T, 1.05]}>
-          <mesh position={[0, 0.3, 0]} geometry={cylGeo(0.3, 0.6, 32)} material={plastic("#2a2c31", 0.45)} castShadow />
-          <mesh position={[0, 0.61, 0]} geometry={cylGeo(0.28, 0.02, 32)} material={aluminium()} />
-          <mesh position={[0, 0.622, 0]} material={plastic("#7d8388", 0.6)}>
-            <boxGeometry args={[0.4, 0.004, 0.025]} />
+          <RBox size={[0.64, 0.1, 0.64]} pos={[0, 0.05, 0]} radius={0.02} material={blackPlastic()} />
+          <mesh position={[0, 0.36, 0]} geometry={cylGeo(0.29, 0.52, 40)} material={aluminium()} castShadow />
+          <mesh position={[0, 0.621, 0]} rotation={[-Math.PI / 2, 0, 0]} material={plastic("#1d2024", 0.5)}>
+            <circleGeometry args={[0.285, 32, Math.PI * 0.62, Math.PI * 0.76]} />
           </mesh>
-          <mesh position={[0, 0.622, 0]} material={plastic("#7d8388", 0.6)}>
-            <boxGeometry args={[0.025, 0.004, 0.4]} />
+          <mesh position={[0, 0.622, 0]} material={plastic("#9aa1a6", 0.45)}>
+            <boxGeometry args={[0.36, 0.004, 0.02]} />
           </mesh>
-          <mesh position={[0.3, 0.3, 0]} material={plastic("#c9ced2", 0.5)}>
-            <boxGeometry args={[0.02, 0.55, 0.14]} />
+          <mesh position={[0, 0.622, 0]} material={plastic("#9aa1a6", 0.45)}>
+            <boxGeometry args={[0.02, 0.004, 0.36]} />
           </mesh>
         </group>
       ))}

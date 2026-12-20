@@ -6,6 +6,8 @@ import { PART_BOARD_Y, PART_LAYOUT, PITCH } from "@/lib/bench/layout";
 import {
   aluminium,
   blackPlastic,
+  BoardArt,
+  type BoardDraw,
   boxGeo,
   cylGeo,
   epoxy,
@@ -61,6 +63,60 @@ function moduleSilk(partId: string): SilkText[] {
   return t;
 }
 
+const artCache = new Map<string, BoardDraw>();
+/** Copper traces under each module's solder mask: header pins out to the component, and a ground ring. */
+function moduleArt(partId: string): BoardDraw {
+  let draw = artCache.get(partId);
+  if (draw) return draw;
+  draw = (g, X, Z, px) => {
+    const L = PART_LAYOUT[partId];
+    const n = L.header.length;
+    const hz = L.d / 2 - 0.18;
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    g.strokeStyle = "rgba(175, 205, 255, 0.16)";
+    g.lineWidth = 0.05 * px;
+    g.strokeRect(X(-L.w / 2 + 0.12), Z(-L.d / 2 + 0.12), (L.w - 0.24) * px, (L.d - 0.24) * px);
+    g.strokeStyle = "rgba(175, 205, 255, 0.26)";
+    g.lineWidth = 0.035 * px;
+    L.header.forEach((_, i) => {
+      const x = (i - (n - 1) / 2) * PITCH;
+      const tx = (i - (n - 1) / 2) * 0.34;
+      const bend = hz - 0.32;
+      const dz = Math.min(Math.abs(tx - x), 0.5);
+      g.beginPath();
+      g.moveTo(X(x), Z(hz - 0.1));
+      g.lineTo(X(x), Z(bend));
+      g.lineTo(X(tx), Z(bend - dz));
+      g.lineTo(X(tx), Z(-0.1));
+      g.stroke();
+      g.fillStyle = "#cfd6dc";
+      g.beginPath();
+      g.arc(X(tx), Z(bend - dz - 0.12), 0.034 * px, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#0d1630";
+      g.beginPath();
+      g.arc(X(tx), Z(bend - dz - 0.12), 0.015 * px, 0, Math.PI * 2);
+      g.fill();
+    });
+  };
+  artCache.set(partId, draw);
+  return draw;
+}
+
+/** Tinned pads under both ends of a small SMD part. */
+function SmdPads({ at, len = 0.2 }: { at: V3; len?: number }) {
+  return (
+    <>
+      {[-1, 1].map((sx) => (
+        <mesh key={sx} position={[at[0] + (sx * len) / 2, at[1] + 0.003, at[2]]} material={tin()}>
+          <boxGeometry args={[0.07, 0.006, 0.11]} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+
 /** A clear 5 mm LED: lens, flange and legs. */
 function Led5mm({ color, glow, diffused }: { color: string; glow: number; diffused?: boolean }) {
   const mat = useMemo(
@@ -107,7 +163,8 @@ function Component({ partId, look }: { partId: string; look: PartLook }) {
             <Led5mm color="#ff2a1a" glow={b} />
             {b > 0 && <pointLight position={[0, 1.1, 0]} color="#ff4433" intensity={b * 5} distance={5} />}
           </group>
-          <RBox size={[0.2, 0.06, 0.1]} pos={[0.55, 0.03, 0.15]} radius={0.01} material={plastic("#141517")} />
+          <SmdPads at={[0.55, 0, 0.15]} />
+          <RBox size={[0.16, 0.06, 0.1]} pos={[0.55, 0.03, 0.15]} radius={0.01} material={plastic("#141517")} />
         </group>
       );
     }
@@ -120,7 +177,10 @@ function Component({ partId, look }: { partId: string; look: PartLook }) {
           <Led5mm color={on ? col : "#ffffff"} glow={on} diffused />
           {on > 0 && <pointLight position={[0, 1.1, 0]} color={col} intensity={on * 5} distance={5} />}
           {[-0.6, -0.4, 0.4].map((x) => (
-            <RBox key={x} size={[0.16, 0.05, 0.08]} pos={[x, 0.025, 0.45]} radius={0.01} material={plastic("#141517")} />
+            <group key={x}>
+              <SmdPads at={[x, 0, 0.45]} len={0.18} />
+              <RBox size={[0.14, 0.05, 0.08]} pos={[x, 0.025, 0.45]} radius={0.01} material={plastic("#141517")} />
+            </group>
           ))}
         </group>
       );
@@ -171,9 +231,18 @@ function Component({ partId, look }: { partId: string; look: PartLook }) {
         <group position={[0, 0, -0.1]}>
           {[-1.25, 1.25].map((x) => (
             <group key={x} position={[x, 0, 0]}>
-              <mesh position={[0, 0.6, 0]} geometry={cylGeo(0.8, 1.2, 48)} material={aluminium()} castShadow />
-              <mesh position={[0, 1.203, 0]} rotation={[-Math.PI / 2, 0, 0]} material={meshTop()}>
-                <circleGeometry args={[0.66, 40]} />
+              {/* an open aluminium can: outer wall, rolled lip, and the dark mesh set down inside */}
+              <mesh position={[0, 0.6, 0]} castShadow material={aluminium()}>
+                <cylinderGeometry args={[0.8, 0.8, 1.2, 48, 1, true]} />
+              </mesh>
+              <mesh position={[0, 0.6, 0]} material={canInside()}>
+                <cylinderGeometry args={[0.74, 0.74, 1.2, 48, 1, true]} />
+              </mesh>
+              <mesh position={[0, 1.2, 0]} rotation={[-Math.PI / 2, 0, 0]} material={aluminium()}>
+                <ringGeometry args={[0.74, 0.8, 48]} />
+              </mesh>
+              <mesh position={[0, 0.95, 0]} rotation={[-Math.PI / 2, 0, 0]} material={meshTop()}>
+                <circleGeometry args={[0.74, 40]} />
               </mesh>
             </group>
           ))}
@@ -215,8 +284,15 @@ function meshTop(): THREE.Material {
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(3, 3);
-  meshTopTex = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
+  meshTopTex = new THREE.MeshStandardMaterial({ map: t, roughness: 1, envMapIntensity: 0.25 });
   return meshTopTex;
+}
+
+let canInsideMat: THREE.Material | null = null;
+/** The inside wall of a transducer can: aluminium, but in its own shadow. */
+function canInside(): THREE.Material {
+  canInsideMat ??= new THREE.MeshStandardMaterial({ color: "#6d7378", metalness: 0.7, roughness: 0.5, side: THREE.BackSide, envMapIntensity: 0.5 });
+  return canInsideMat;
 }
 
 let glassMat: THREE.Material | null = null;
@@ -269,6 +345,7 @@ export default function PartModel({ partId, look }: { partId: string; look: Part
   return (
     <group>
       <RBox size={[L.w, L.h, L.d]} pos={[0, PART_BOARD_Y + L.h / 2, 0]} radius={0.05} material={solderMask(L.color)} />
+      <BoardArt w={L.w} d={L.d} y={top + 0.001} draw={moduleArt(partId)} />
       <Silkscreen w={L.w} d={L.d} y={top + 0.002} texts={moduleSilk(partId)} />
       {holes.map((p, i) => (
         <MountHole key={i} pos={p} r={0.13} />

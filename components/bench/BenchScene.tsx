@@ -9,6 +9,7 @@ import { bbLocalHoles, footprint, HOME, MAT, partLocalPins, unoLocalSockets, typ
 import type { PinRef } from "@/lib/sim/circuit";
 import { useBench, type BenchStore } from "./benchStore";
 import Mat from "./scene/Mat";
+import Studio from "./scene/Studio";
 import UnoModel from "./scene/UnoModel";
 import BreadboardModel from "./scene/BreadboardModel";
 import PartModel, { type PartLook } from "./scene/PartModel";
@@ -235,20 +236,15 @@ export default function BenchScene({
   const holes = useMemo(() => bbLocalHoles(), []);
 
   return (
-    <Canvas shadows dpr={[1, 2]} camera={{ position: VIEW_3D, fov: 38, near: 0.1, far: 300 }} onPointerMissed={() => store.cancel()}>
-      <color attach="background" args={["#d9d2c3"]} />
-      <hemisphereLight args={["#ffffff", "#9a8f7a", 0.7]} />
-      <directionalLight
-        position={[8, 22, 10]}
-        intensity={1.6}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-22}
-        shadow-camera-right={22}
-        shadow-camera-top={16}
-        shadow-camera-bottom={-16}
-        shadow-bias={-0.0004}
-      />
+    <Canvas
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.98 }}
+      camera={{ position: VIEW_3D, fov: 38, near: 0.1, far: 300 }}
+      onPointerMissed={() => store.cancel()}
+    >
+      <color attach="background" args={["#ece8df"]} />
+      <Studio />
       <Mat onMiss={() => store.cancel()} />
       {snap.parts.map((p) => (
         <Placed key={p.id} id={p.id} partId={p.partId} at={p.at} selected={snap.selectedPart === p.id} store={store}>

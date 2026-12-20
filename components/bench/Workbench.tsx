@@ -11,7 +11,7 @@ import type { HoverInfo } from "./BenchScene";
 // three.js needs the browser (WebGL), so the 3D scene is never prerendered.
 const BenchScene = dynamic(() => import("./BenchScene"), {
   ssr: false,
-  loading: () => <div className="grid h-full place-items-center text-sm text-paper/80">Setting out the bench…</div>,
+  loading: () => <div className="grid h-full place-items-center text-sm text-ink/70">Setting out the bench…</div>,
 });
 
 type Tab = "wiring" | "code";

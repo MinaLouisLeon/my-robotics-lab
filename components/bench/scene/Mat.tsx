@@ -11,7 +11,7 @@ export default function Mat({ onMiss }: { onMiss: () => void }) {
       {/* the table under the mat */}
       <mesh position={[MAT.center[0], -0.6, MAT.center[2]]} receiveShadow>
         <boxGeometry args={[MAT.w + 30, 1, MAT.d + 24]} />
-        <meshStandardMaterial color="#c9b79c" roughness={0.9} />
+        <meshStandardMaterial color="#d8cdb9" roughness={0.85} />
       </mesh>
       <mesh
         position={[MAT.center[0], -0.05, MAT.center[2]]}
@@ -22,12 +22,12 @@ export default function Mat({ onMiss }: { onMiss: () => void }) {
         }}
       >
         <boxGeometry args={[MAT.w, 0.1, MAT.d]} />
-        <meshStandardMaterial attach="material-0" color="#1a4f44" />
-        <meshStandardMaterial attach="material-1" color="#1a4f44" />
-        <meshStandardMaterial attach="material-2" map={tex} roughness={0.95} />
-        <meshStandardMaterial attach="material-3" color="#1a4f44" />
-        <meshStandardMaterial attach="material-4" color="#1a4f44" />
-        <meshStandardMaterial attach="material-5" color="#1a4f44" />
+        <meshStandardMaterial attach="material-0" color="#97a29d" />
+        <meshStandardMaterial attach="material-1" color="#97a29d" />
+        <meshStandardMaterial attach="material-2" map={tex} roughness={0.92} envMapIntensity={0.4} />
+        <meshStandardMaterial attach="material-3" color="#97a29d" />
+        <meshStandardMaterial attach="material-4" color="#97a29d" />
+        <meshStandardMaterial attach="material-5" color="#97a29d" />
       </mesh>
     </group>
   );

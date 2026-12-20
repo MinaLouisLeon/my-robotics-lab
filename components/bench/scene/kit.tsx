@@ -23,7 +23,7 @@ function cached<T extends THREE.Material>(key: string, make: () => T): T {
 
 /** Solder mask: a glossy coat over the board colour. */
 export const solderMask = (color: string) =>
-  cached(`mask${color}`, () => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
+  cached(`mask${color}`, () => new THREE.MeshPhysicalMaterial({ color, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.18 }));
 export const gold = () => cached("gold", () => new THREE.MeshStandardMaterial({ color: "#e2b54a", metalness: 1, roughness: 0.22 }));
 export const tin = () => cached("tin", () => new THREE.MeshStandardMaterial({ color: "#d9dde0", metalness: 1, roughness: 0.28 }));
 export const steel = () => cached("steel", () => new THREE.MeshStandardMaterial({ color: "#c4cace", metalness: 0.9, roughness: 0.32 }));
@@ -139,6 +139,7 @@ export function Silkscreen({
   texts,
   lines = [],
   color = "#f4f7f6",
+  glow = 0.22,
 }: {
   w: number;
   d: number;
@@ -146,6 +147,8 @@ export function Silkscreen({
   texts: SilkText[];
   lines?: { x1: number; z1: number; x2: number; z2: number; width?: number; color?: string }[];
   color?: string;
+  /** Self-light: white print stays crisp; set 0 for dark print such as chip markings. */
+  glow?: number;
 }) {
   const tex = useMemo(() => {
     const px = 160; // texture pixels per cm
@@ -182,7 +185,44 @@ export function Silkscreen({
   return (
     <mesh position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <planeGeometry args={[w, d]} />
-      <meshStandardMaterial map={tex} transparent roughness={0.5} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
+      <meshStandardMaterial
+        map={tex}
+        emissiveMap={tex}
+        emissive="#ffffff"
+        emissiveIntensity={glow}
+        transparent
+        roughness={0.5}
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={-2}
+      />
+    </mesh>
+  );
+}
+
+/** Draws on a board-sized canvas: X / Z turn board cm into canvas pixels, px is pixels per cm. */
+export type BoardDraw = (g: CanvasRenderingContext2D, X: (x: number) => number, Z: (z: number) => number, px: number) => void;
+
+/**
+ * Artwork under the silkscreen, such as copper traces seen through the solder mask.
+ * `draw` must be a stable (module-level) function: the texture is made once.
+ */
+export function BoardArt({ w, d, y, draw, px = 160 }: { w: number; d: number; y: number; draw: BoardDraw; px?: number }) {
+  const tex = useMemo(() => {
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(w * px);
+    cv.height = Math.round(d * px);
+    const g = cv.getContext("2d")!;
+    draw(g, (x) => (x + w / 2) * px, (z) => (z + d / 2) * px, px);
+    const tx = new THREE.CanvasTexture(cv);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    tx.anisotropy = 8;
+    return tx;
+  }, [w, d, draw, px]);
+  return (
+    <mesh position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[w, d]} />
+      <meshPhysicalMaterial map={tex} transparent roughness={0.4} clearcoat={1} clearcoatRoughness={0.18} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
     </mesh>
   );
 }
