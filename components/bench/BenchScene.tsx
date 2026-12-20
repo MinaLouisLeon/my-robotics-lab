@@ -18,7 +18,8 @@ import Pin, { type PinLook } from "./scene/Pin";
 import Wires from "./scene/Wires";
 
 /** The pin under the pointer and where it is on screen. */
-export type HoverInfo = { ref: PinRef; x: number; y: number } | null;
+/** What the pointer is over, for the page's tooltip: a pin, or a wire. */
+export type HoverInfo = ({ ref: PinRef } | { wire: string }) & { x: number; y: number } | null;
 
 // framed so the breadboard (left) and the far modules (right) both fit at the start
 const TARGET: Vec3 = [MAT.center[0] - 1.5, 0, 0.5];
@@ -324,7 +325,13 @@ export default function BenchScene({
           )}
         </Placed>
       ))}
-      <Wires wires={snap.wires} lookup={lookup} selected={snap.selectedWire} onSelect={(id) => store.selectWire(id)} />
+      <Wires
+        wires={snap.wires}
+        lookup={lookup}
+        selected={snap.selectedWire}
+        onSelect={(id) => store.selectWire(id)}
+        onHover={(id, h) => onHover(h ? { wire: id, ...h } : null)}
+      />
       <OrbitControls
         ref={controls}
         makeDefault

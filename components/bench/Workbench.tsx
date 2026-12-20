@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LessonInfo } from "@/lib/course/lessons";
 import { getPart } from "@/lib/sim/parts";
-import { BenchStore, pinHint, useBench } from "./benchStore";
+import { BenchStore, pinHint, useBench, type BenchSnapshot } from "./benchStore";
+import type { PinRef } from "@/lib/sim/circuit";
 import { Runner, useRunInfo } from "./runner";
 import { InputsPanel, SerialMonitor } from "./RunPanels";
 import StepsPanel from "./StepsPanel";
@@ -39,6 +40,20 @@ function ToolButton({ children, onClick, pressed, primary }: { children: React.R
     >
       {children}
     </button>
+  );
+}
+
+/** Tooltip for a wire: both ends, and what it carries. */
+function WireTip({ wire, describe }: { wire: BenchSnapshot["wires"][number] | undefined; describe: (r: PinRef) => string }) {
+  if (!wire) return null;
+  const what = wire.role === "power" ? "Power wire (red)" : wire.role === "ground" ? "Ground wire (black)" : `Signal wire ${wire.index + 1}`;
+  return (
+    <>
+      <strong>
+        {describe(wire.a)} → {describe(wire.b)}
+      </strong>
+      <span>{what} · click to select</span>
+    </>
   );
 }
 
@@ -247,8 +262,14 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         </div>
         {hover && (
           <div className="bench-tip pointer-events-none fixed z-50" style={{ left: hover.x + 14, top: hover.y + 18 }} role="tooltip">
-            <strong>{circuit.describe(hover.ref)}</strong>
-            {pinHint(circuit, hover.ref) && <span>{pinHint(circuit, hover.ref)}</span>}
+            {"ref" in hover ? (
+              <>
+                <strong>{circuit.describe(hover.ref)}</strong>
+                {pinHint(circuit, hover.ref) && <span>{pinHint(circuit, hover.ref)}</span>}
+              </>
+            ) : (
+              <WireTip wire={snap.wires.find((w) => w.id === hover.wire)} describe={(r) => circuit.describe(r)} />
+            )}
           </div>
         )}
 

@@ -194,8 +194,12 @@ export function pinPosition(r: PinRef, partOf: (instance: string) => string | un
 
 export type WireRole = "power" | "ground" | "signal";
 
-/** Jumper colours: red for power, black for ground, a colour per signal wire. */
-export const SIGNAL_COLOURS = ["#f5c518", "#2fae66", "#2f80ed", "#f2994a", "#9b51e0", "#e9eef0"];
+/**
+ * Jumper colours: red for power, black for ground, a colour per signal wire. The signal
+ * colours come from the Okabe–Ito set, with no red or green, so they stay apart from the
+ * power wire for colour-blind students; every wire is also named in the wires list.
+ */
+export const SIGNAL_COLOURS = ["#f0e442", "#56b4e9", "#e69f00", "#0072b2", "#cc79a7", "#e9eef0"];
 
 export function wireColour(role: WireRole, index: number): string {
   if (role === "power") return "#d93a2b";

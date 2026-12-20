@@ -15,7 +15,9 @@ interface WireView {
 
 type Lookup = { partOf: (i: string) => string | undefined; placementOf: (i: string) => Placement };
 
-function Jumper({ wire, lookup, selected, onSelect }: { wire: WireView; lookup: Lookup; selected: boolean; onSelect: () => void }) {
+type WireHover = (info: { x: number; y: number } | null) => void;
+
+function Jumper({ wire, lookup, selected, onSelect, onHover }: { wire: WireView; lookup: Lookup; selected: boolean; onSelect: () => void; onHover: WireHover }) {
   const [hover, setHover] = useState(false);
   // `lookup` changes whenever a part moves, so the wire is rebuilt and follows it
   const geo = useMemo(() => {
@@ -36,10 +38,13 @@ function Jumper({ wire, lookup, selected, onSelect }: { wire: WireView; lookup: 
         e.stopPropagation();
         setHover(true);
         document.body.style.cursor = "pointer";
+        onHover({ x: e.nativeEvent.clientX, y: e.nativeEvent.clientY });
       }}
+      onPointerMove={(e) => onHover({ x: e.nativeEvent.clientX, y: e.nativeEvent.clientY })}
       onPointerOut={() => {
         setHover(false);
         document.body.style.cursor = "";
+        onHover(null);
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
@@ -62,16 +67,18 @@ export default function Wires({
   lookup,
   selected,
   onSelect,
+  onHover,
 }: {
   wires: WireView[];
   lookup: Lookup;
   selected: string | null;
   onSelect: (id: string) => void;
+  onHover: (id: string, info: { x: number; y: number } | null) => void;
 }) {
   return (
     <group>
       {wires.map((w) => (
-        <Jumper key={w.id} wire={w} lookup={lookup} selected={selected === w.id} onSelect={() => onSelect(w.id)} />
+        <Jumper key={w.id} wire={w} lookup={lookup} selected={selected === w.id} onSelect={() => onSelect(w.id)} onHover={(h) => onHover(w.id, h)} />
       ))}
     </group>
   );
