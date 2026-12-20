@@ -103,11 +103,11 @@ export function wiringProgress(circuit: Circuit, lesson: string): WiringProgress
 }
 
 /**
- * "Wire it for me": adds the missing wires, the way a person would on a real bench.
+ * Adds the wires for one missing connection, the way a person would on a real bench.
  * Signal pins get a direct wire. When a breadboard is on the bench, 5V and GND go to its
  * power rails once, and every part that needs power takes it from the nearest free rail hole.
  */
-export function wireItForMe(circuit: Circuit, lesson: string, placementOf: (instance: string) => Placement = (i) => HOME[i] ?? HOME.uno): void {
+function wireOne(circuit: Circuit, c: Connection, placementOf: (instance: string) => Placement): void {
   const partOf = (i: string) => circuit.partList.find((p) => p.id === i)?.partId;
   const pos = (r: PinRef) => pinPosition(r, partOf, placementOf);
   const dist = (a: PinRef, b: PinRef) => {
@@ -138,17 +138,40 @@ export function wireItForMe(circuit: Circuit, lesson: string, placementOf: (inst
     return holes;
   };
 
-  for (const c of wiringProgress(circuit, lesson).missing) {
-    const supply = c.a === "uno:5V" ? "5V" : c.a === "uno:GND" ? "GND" : null;
-    if (supply && hasBoard) {
-      const holes = railFor(supply);
-      const hole = holes && nearestFree(c.b, holes);
-      if (hole) circuit.connect(hole, c.b);
-      continue;
-    }
-    const a = c.a === "uno:GND" ? nearestFree(c.b, gndPins) : c.a;
-    if (a) circuit.connect(a, c.b);
+  const supply = c.a === "uno:5V" ? "5V" : c.a === "uno:GND" ? "GND" : null;
+  if (supply && hasBoard) {
+    const holes = railFor(supply);
+    const hole = holes && nearestFree(c.b, holes);
+    if (hole) circuit.connect(hole, c.b);
+    return;
   }
+  const a = c.a === "uno:GND" ? nearestFree(c.b, gndPins) : c.a;
+  if (a) circuit.connect(a, c.b);
+}
+
+const HOME_OF = (i: string) => HOME[i] ?? HOME.uno;
+
+/** "Wire it for me": adds every missing wire of the lesson. */
+export function wireItForMe(circuit: Circuit, lesson: string, placementOf: (instance: string) => Placement = HOME_OF): void {
+  for (const c of wiringProgress(circuit, lesson).missing) wireOne(circuit, c, placementOf);
+}
+
+/**
+ * The wires "Wire it for me" would add for one connection, without touching the bench:
+ * one wire, or two when 5V / GND first has to reach the breadboard rail. Empty when the
+ * connection is already made or cannot be made (its pins are taken).
+ */
+export function planWires(circuit: Circuit, c: Connection, placementOf: (instance: string) => Placement = HOME_OF): [PinRef, PinRef][] {
+  if (circuit.connected(resolve(c.a), resolve(c.b))) return []; // the Uno's GND pins are joined inside the board
+  const trial = Circuit.fromJSON(circuit.toJSON());
+  const before = trial.wires.length;
+  wireOne(trial, c, placementOf);
+  return trial.wires.slice(before).map((w) => [w.a, w.b]);
+}
+
+/** Adds the wires for one connection ("Wire this one for me"). */
+export function wireConnection(circuit: Circuit, c: Connection, placementOf: (instance: string) => Placement = HOME_OF): void {
+  for (const [a, b] of planWires(circuit, c, placementOf)) circuit.connect(a, b);
 }
 
 /** A bench with the lesson's parts on it and no wires. */

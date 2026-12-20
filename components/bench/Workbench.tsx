@@ -4,10 +4,10 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LessonInfo } from "@/lib/course/lessons";
 import { getPart } from "@/lib/sim/parts";
-import { LESSON_WIRING, type Connection } from "@/lib/course/wiring";
 import { BenchStore, pinHint, useBench } from "./benchStore";
 import { Runner, useRunInfo } from "./runner";
 import { InputsPanel, SerialMonitor } from "./RunPanels";
+import StepsPanel from "./StepsPanel";
 import type { HoverInfo } from "./BenchScene";
 
 // three.js needs the browser (WebGL), so the 3D scene is never prerendered.
@@ -16,7 +16,7 @@ const BenchScene = dynamic(() => import("./BenchScene"), {
   loading: () => <div className="grid h-full place-items-center text-sm text-ink/70">Setting out the bench…</div>,
 });
 
-type Tab = "wiring" | "code" | "serial";
+type Tab = "lesson" | "code" | "serial";
 
 function ToolButton({ children, onClick, pressed, primary }: { children: React.ReactNode; onClick: () => void; pressed?: boolean; primary?: boolean }) {
   return (
@@ -42,7 +42,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   const snap = useBench(store);
   const [runner] = useState(() => new Runner());
   const run = useRunInfo(runner);
-  const [tab, setTab] = useState<Tab>("wiring");
+  const [tab, setTab] = useState<Tab>("lesson");
   const frame = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [hover, setHover] = useState<HoverInfo>(null);
@@ -67,7 +67,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   // a wiring mistake while running (a short, two outputs on one wire): power off, like a real fuse would
   const hasErrors = errors.length > 0;
   useEffect(() => {
-    if (hasErrors && runner.running) runner.stop("Stopped: fix the problems on the Wiring tab, then press Run again.");
+    if (hasErrors && runner.running) runner.stop("Stopped: fix the problems on the Lesson tab, then press Run again.");
   }, [hasErrors, runner]);
 
   const toggleRun = () => {
@@ -112,7 +112,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
             type="button"
             onClick={toggleRun}
             disabled={!run.running && hasErrors}
-            title={!run.running && hasErrors ? "Fix the problems on the Wiring tab first" : undefined}
+            title={!run.running && hasErrors ? "Fix the problems on the Lesson tab first" : undefined}
             className={`h-9 rounded-md px-4 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               run.running ? "bg-ink text-paper hover:bg-ink/85" : "bg-ok text-paper hover:bg-ok/85"
             }`}
@@ -173,10 +173,9 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           <div className="border-b border-line px-5 py-4">
             <p className="text-sm text-muted">Lesson {lesson.number}</p>
             <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">{lesson.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed">{lesson.goal}</p>
           </div>
           <div role="tablist" className="flex gap-1 border-b border-line px-3">
-            {(["wiring", "code", "serial"] as Tab[]).map((t) => (
+            {(["lesson", "code", "serial"] as Tab[]).map((t) => (
               <button
                 key={t}
                 role="tab"
@@ -184,70 +183,54 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                 onClick={() => setTab(t)}
                 className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t ? "border-jumper text-ink" : "border-transparent text-muted hover:text-ink"}`}
               >
-                {t === "wiring" ? "Wiring" : t === "code" ? "Code" : "Serial Monitor"}
+                {t === "lesson" ? "Lesson" : t === "code" ? "Code" : "Serial Monitor"}
               </button>
             ))}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {tab === "wiring" ? (
-              <div className="space-y-5 px-5 py-4">
-                <InputsPanel runner={runner} parts={snap.parts} />
-                {total === 0 ? (
-                  <p className="text-sm">Nothing to wire: this lesson only needs the Uno and its USB cable.</p>
-                ) : (
-                  <section>
-                    <h3 className="text-sm font-semibold">
-                      {progress.complete ? "All wires in place" : `${progress.done.length} of ${total} wires in place`}
-                    </h3>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-2">
-                      <div className="h-full bg-ok transition-[width]" style={{ width: `${(progress.done.length / total) * 100}%` }} />
-                    </div>
-                    <ol className="mt-3 space-y-2">
-                      {[...progress.done.map((c) => ({ c, ok: true })), ...progress.missing.map((c) => ({ c, ok: false }))]
-                        .sort((x, y) => (lessonOrder(lesson.id, x.c) ?? 0) - (lessonOrder(lesson.id, y.c) ?? 0))
-                        .map(({ c, ok }) => (
-                          <li key={c.a + c.b} className="flex gap-2 text-sm">
-                            <span aria-hidden className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${ok ? "bg-ok text-paper" : "border border-line"}`}>
-                              {ok ? "✓" : ""}
-                            </span>
-                            <span>
-                              <span className="font-semibold">
-                                Uno {c.a.split(":")[1]} → {circuit.describe(c.b)}
-                              </span>
-                              {c.why && <span className="block text-muted">{c.why}</span>}
-                              <span className="sr-only">{ok ? "(done)" : "(not yet)"}</span>
-                            </span>
+            {tab === "lesson" ? (
+              <div>
+                <StepsPanel
+                  key={lesson.id}
+                  lesson={lesson}
+                  next={lessons[lessons.indexOf(lesson) + 1]}
+                  snap={snap}
+                  store={store}
+                  runner={runner}
+                  onRun={() => !run.running && toggleRun()}
+                  onNextLesson={() => {
+                    const n = lessons[lessons.indexOf(lesson) + 1];
+                    if (n) store.setLesson(n.id);
+                  }}
+                />
+                <div className="space-y-5 border-t border-line px-5 py-4">
+                {errors.length > 0 && (
+                    <section>
+                      <h3 className="text-sm font-semibold text-problem">Fix before running</h3>
+                      <ul className="mt-2 space-y-2">
+                        {errors.map((i, n) => (
+                          <li key={n} className="rounded-md border border-problem/30 bg-problem/5 px-3 py-2 text-sm">
+                            {i.message}
                           </li>
                         ))}
-                    </ol>
-                  </section>
-                )}
-
-                {errors.length > 0 && (
-                  <section>
-                    <h3 className="text-sm font-semibold text-problem">Fix before running</h3>
-                    <ul className="mt-2 space-y-2">
-                      {errors.map((i, n) => (
-                        <li key={n} className="rounded-md border border-problem/30 bg-problem/5 px-3 py-2 text-sm">
-                          {i.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {warnings.length > 0 && (
-                  <section>
-                    <h3 className="text-sm font-semibold text-warn">Check these</h3>
-                    <ul className="mt-2 space-y-2">
-                      {warnings.map((i, n) => (
-                        <li key={n} className="rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
-                          {i.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
+                      </ul>
+                    </section>
+                  )}
+                  {warnings.length > 0 && (
+                    <section>
+                      <h3 className="text-sm font-semibold text-warn">Check these</h3>
+                      <ul className="mt-2 space-y-2">
+                        {warnings.map((i, n) => (
+                          <li key={n} className="rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
+                            {i.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  <InputsPanel runner={runner} parts={snap.parts} />
+                </div>
               </div>
             ) : tab === "code" ? (
               <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-relaxed">
@@ -281,10 +264,4 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
 
 function partName(partId: string | undefined): string {
   return partId ? getPart(partId).name : "Part";
-}
-
-/** Keep the checklist in the lesson's own order. */
-function lessonOrder(lesson: string, c: Connection): number | undefined {
-  const i = LESSON_WIRING[lesson]?.indexOf(c);
-  return i === undefined || i < 0 ? undefined : i;
 }

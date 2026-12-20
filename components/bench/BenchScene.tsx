@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { bbLocalHoles, footprint, HOME, MAT, partLocalPins, unoLocalSockets, type Placement, type Vec3 } from "@/lib/bench/layout";
@@ -39,6 +39,35 @@ function CameraRig({ top }: { top: boolean }) {
       c.update();
     } else camera.lookAt(...TARGET);
   }, [top, camera, controls]);
+  return null;
+}
+
+/**
+ * "Show me": glide the camera so the hinted pins are in the middle of the view. It slides
+ * (target and camera move together), so the angle the student chose is kept.
+ */
+function FocusRig({ hint }: { hint: { focus: Vec3; n: number } | null }) {
+  const get = useThree((s) => s.get);
+  const goal = useRef<{ to: THREE.Vector3; left: number } | null>(null);
+  const n = hint?.n;
+  const fx = hint?.focus[0];
+  const fz = hint?.focus[2];
+  useEffect(() => {
+    if (n === undefined || fx === undefined || fz === undefined) return;
+    goal.current = { to: new THREE.Vector3(fx, 0, fz), left: 0.7 };
+  }, [n, fx, fz]);
+  useFrame((_, dt) => {
+    const g = goal.current;
+    const c = get().controls as unknown as OrbitControlsImpl | null;
+    if (!g || !c) return;
+    const k = Math.min(1, dt / Math.max(g.left, dt)); // reach the goal as the time runs out
+    const step = g.to.clone().sub(c.target).multiplyScalar(k);
+    c.target.add(step);
+    c.object.position.add(step);
+    c.update();
+    g.left -= dt;
+    if (g.left <= 0) goal.current = null;
+  });
   return null;
 }
 
@@ -155,7 +184,8 @@ function Placed({
     orbit(true);
     document.body.style.cursor = "grab";
     if (d.moved) store.endDrag();
-    else store.selectPart(id);
+    // a press that did not move selects the part in onClick below: a pin's click stops there
+    // first, so clicking a breadboard hole never clears the wire being made
   };
 
   return (
@@ -186,7 +216,10 @@ function Placed({
       }}
       onPointerUp={end}
       onPointerCancel={end}
-      onClick={(e) => e.stopPropagation()} // the mat underneath must not see it and deselect
+      onClick={(e) => {
+        e.stopPropagation(); // the mat underneath must not see it and deselect
+        if (e.delta < DRAG_START_PX) store.selectPart(id);
+      }}
       onPointerOver={(e) => {
         e.stopPropagation();
         if (!drag.current) document.body.style.cursor = "grab";
@@ -231,8 +264,19 @@ export default function BenchScene({
   const problem = useMemo(() => new Set(issues.filter((i) => i.level === "error").flatMap((i) => i.pins)), [issues]);
 
   // breadboard holes (passed a hit size) skip the "target" ring: 400 rings at once is just noise
+  const hinted = useMemo(() => new Set(snap.hint?.pins ?? []), [snap.hint]);
   const lookOf = (r: PinRef, hole: boolean): PinLook =>
-    pending === r ? "pending" : problem.has(r) ? "problem" : wired.has(r) ? "wired" : pending && !hole ? "target" : "idle";
+    pending === r
+      ? "pending"
+      : problem.has(r)
+        ? "problem"
+        : hinted.has(r) && !wired.has(r)
+          ? "hint"
+          : wired.has(r)
+            ? "wired"
+            : pending && !hole
+              ? "target"
+              : "idle";
 
   const pin = (r: PinRef, pos: Vec3, hit?: Vec3) => (
     <Pin key={r} pos={pos} hit={hit} look={lookOf(r, hit !== undefined)} passPress={hit !== undefined} onClick={() => store.clickPin(r)} onHover={(h) => onHover(h ? { ref: r, ...h } : null)} />
@@ -294,6 +338,7 @@ export default function BenchScene({
       />
       <CtrlWheelZoom always={wheelZoom} onPlainWheel={onPlainWheel} />
       <CameraRig top={snap.topView} />
+      <FocusRig hint={snap.hint} />
     </Canvas>
   );
 }

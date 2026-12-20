@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { Circuit, type Issue, type PinRef } from "@/lib/sim/circuit";
 import { getPin } from "@/lib/sim/parts";
-import { benchFor, lessonParts, wireItForMe, wiringProgress, type WiringProgress } from "@/lib/course/wiring";
-import { HOME, type Placement, type WireRole } from "@/lib/bench/layout";
+import { benchFor, lessonParts, planWires, wireConnection, wireItForMe, wiringProgress, type Connection, type WiringProgress } from "@/lib/course/wiring";
+import { HOME, pinPosition, type Placement, type Vec3, type WireRole } from "@/lib/bench/layout";
 
 /** Everything the bench UI shows. */
 export interface BenchSnapshot {
@@ -21,6 +21,8 @@ export interface BenchSnapshot {
   /** A short message for the student, e.g. why a wire was not added. */
   notice: string | null;
   topView: boolean;
+  /** "Show me": pins to point at, and where the camera should look. */
+  hint: { pins: PinRef[]; focus: Vec3; n: number } | null;
 }
 
 function roleOf(circuit: Circuit, a: PinRef, b: PinRef): WireRole {
@@ -41,6 +43,10 @@ export class BenchStore {
   private selectedPart: string | null = null;
   private notice: string | null = null;
   private topView = false;
+  private hint: BenchSnapshot["hint"] = null;
+  /** The connection "Show me" is pointing at; the hint follows it until it is made. */
+  private hintFor: Connection | null = null;
+  private hintCount = 0;
   /** When the last drag ended: the click the browser sends right after must not deselect the part. */
   private dragEndedAt = -Infinity;
   private listeners = new Set<() => void>();
@@ -65,6 +71,7 @@ export class BenchStore {
   /** Wires, problems and progress only change when the circuit does (not while dragging). */
   private circuitChanged(notify = true) {
     const c = this.circuit;
+    this.planHint(); // after a wire, point at the next one of the same connection (or stop)
     let signal = 0;
     this.derived = {
       wires: c.wires.map((w) => {
@@ -88,6 +95,7 @@ export class BenchStore {
       selectedPart: this.selectedPart,
       notice: this.notice,
       topView: this.topView,
+      hint: this.hint,
     };
     if (notify) for (const fn of this.listeners) fn();
   }
@@ -105,6 +113,7 @@ export class BenchStore {
     this.selectedWire = null;
     this.selectedPart = null;
     this.notice = null;
+    this.hintFor = null;
     this.circuitChanged();
   }
 
@@ -168,6 +177,51 @@ export class BenchStore {
     this.notice = null;
     this.selectedPart = id;
     this.changed();
+  }
+
+  /**
+   * "Show me": point at the next wire to add for a connection (both ends; with a breadboard,
+   * Uno pin → rail hole first, then rail → part). Returns false when there is nothing to add.
+   */
+  showMe(c: Connection): boolean {
+    this.hintFor = c;
+    this.pending = null;
+    this.selectedWire = null;
+    this.selectedPart = null;
+    this.notice = null;
+    this.planHint();
+    this.changed();
+    return this.hint !== null;
+  }
+
+  private planHint() {
+    const c = this.hintFor;
+    const plan = c ? planWires(this.circuit, c, this.placementOf) : [];
+    if (plan.length === 0) {
+      this.hint = null;
+      this.hintFor = null;
+      return;
+    }
+    const pins = plan[0];
+    const partOf = (i: string) => this.circuit.partList.find((p) => p.id === i)?.partId;
+    const ends = pins.map((r) => pinPosition(r, partOf, this.placementOf)).filter((v): v is Vec3 => v !== null);
+    const mid = (k: 0 | 2) => ends.reduce((a, v) => a + v[k], 0) / Math.max(1, ends.length);
+    this.hint = { pins, focus: [mid(0), 0, mid(2)], n: ++this.hintCount };
+  }
+
+  clearHint() {
+    if (!this.hint) return;
+    this.hint = null;
+    this.hintFor = null;
+    this.changed();
+  }
+
+  /** "Wire this one for me": the wires for one connection. */
+  wireOne(c: Connection) {
+    wireConnection(this.circuit, c, this.placementOf);
+    this.pending = null;
+    this.notice = null;
+    this.circuitChanged();
   }
 
   /** Drag a part: its wires follow. */
