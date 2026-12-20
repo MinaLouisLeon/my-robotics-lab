@@ -4,24 +4,28 @@ import { useSyncExternalStore } from "react";
 import { Circuit, type Issue, type PinRef } from "@/lib/sim/circuit";
 import { getPin } from "@/lib/sim/parts";
 import { benchFor, lessonParts, wireItForMe, wiringProgress, type WiringProgress } from "@/lib/course/wiring";
-import { pinPosition, type WireRole } from "@/lib/bench/layout";
+import { HOME, type Placement, type WireRole } from "@/lib/bench/layout";
 
-/** Everything the bench UI shows, rebuilt after each change. */
+/** Everything the bench UI shows. */
 export interface BenchSnapshot {
   lesson: string;
   circuit: Circuit;
-  parts: { id: string; partId: string }[];
+  parts: { id: string; partId: string; at: Placement }[];
   wires: { id: string; a: PinRef; b: PinRef; role: WireRole; index: number }[];
   issues: Issue[];
   progress: WiringProgress;
   /** The pin waiting for its second end, if any. */
   pending: PinRef | null;
   selectedWire: string | null;
+  selectedPart: string | null;
+  /** A short message for the student, e.g. why a wire was not added. */
+  notice: string | null;
   topView: boolean;
 }
 
 function roleOf(circuit: Circuit, a: PinRef, b: PinRef): WireRole {
-  const kinds = [a, b].map((r) => circuit.pinDef(r).kind);
+  // a wire to the breadboard takes the role of what is on that rail / column
+  const kinds = [...circuit.netOf(a), ...circuit.netOf(b)].map((r) => circuit.pinDef(r).kind);
   if (kinds.some((k) => k === "power5v" || k === "power3v3" || k === "vcc")) return "power";
   if (kinds.some((k) => k === "gnd")) return "ground";
   return "signal";
@@ -31,16 +35,22 @@ function roleOf(circuit: Circuit, a: PinRef, b: PinRef): WireRole {
 export class BenchStore {
   private circuit: Circuit;
   private lesson: string;
+  private placements = new Map<string, Placement>();
   private pending: PinRef | null = null;
   private selectedWire: string | null = null;
+  private selectedPart: string | null = null;
+  private notice: string | null = null;
   private topView = false;
+  /** When the last drag ended: the click the browser sends right after must not deselect the part. */
+  private dragEndedAt = -Infinity;
   private listeners = new Set<() => void>();
-  private snap: BenchSnapshot;
+  private derived!: Pick<BenchSnapshot, "wires" | "issues" | "progress">;
+  private snap!: BenchSnapshot;
 
   constructor(lesson: string) {
     this.lesson = lesson;
     this.circuit = benchFor(lesson);
-    this.snap = this.build();
+    this.circuitChanged(false);
   }
 
   subscribe = (fn: () => void) => {
@@ -50,28 +60,36 @@ export class BenchStore {
 
   getSnapshot = () => this.snap;
 
-  private changed() {
-    this.snap = this.build();
-    for (const fn of this.listeners) fn();
-  }
+  placementOf = (instance: string): Placement => this.placements.get(instance) ?? HOME[instance] ?? HOME.uno;
 
-  private build(): BenchSnapshot {
+  /** Wires, problems and progress only change when the circuit does (not while dragging). */
+  private circuitChanged(notify = true) {
     const c = this.circuit;
     let signal = 0;
-    return {
-      lesson: this.lesson,
-      circuit: c,
-      parts: c.partList.map((p) => ({ id: p.id, partId: p.partId })),
+    this.derived = {
       wires: c.wires.map((w) => {
         const role = roleOf(c, w.a, w.b);
         return { ...w, role, index: role === "signal" ? signal++ : 0 };
       }),
       issues: c.check(),
       progress: wiringProgress(c, this.lesson),
+    };
+    this.changed(notify);
+  }
+
+  private changed(notify = true) {
+    this.snap = {
+      ...this.derived,
+      lesson: this.lesson,
+      circuit: this.circuit,
+      parts: this.circuit.partList.map((p) => ({ id: p.id, partId: p.partId, at: this.placementOf(p.id) })),
       pending: this.pending,
       selectedWire: this.selectedWire,
+      selectedPart: this.selectedPart,
+      notice: this.notice,
       topView: this.topView,
     };
+    if (notify) for (const fn of this.listeners) fn();
   }
 
   /** Switch lesson: the lesson's parts on the bench, wires kept where both ends still exist. */
@@ -85,31 +103,84 @@ export class BenchStore {
     }
     this.pending = null;
     this.selectedWire = null;
-    this.changed();
+    this.selectedPart = null;
+    this.notice = null;
+    this.circuitChanged();
   }
 
   /** Click on a pin: first click picks it up, second click makes the wire. */
   clickPin(r: PinRef) {
     this.selectedWire = null;
-    if (this.pending === null) this.pending = r;
-    else if (this.pending === r) this.pending = null;
-    else {
+    this.selectedPart = null;
+    this.notice = null;
+    if (this.pending === null) {
+      if (this.circuit.wireAt(r)) {
+        this.notice = `${this.circuit.describe(r)} already has a wire. Click the wire to remove it, or share the pin through the breadboard.`;
+      } else this.pending = r;
+      this.changed();
+    } else if (this.pending === r) {
+      this.pending = null;
+      this.changed();
+    } else {
+      const why = this.circuit.whyNot(this.pending, r);
+      if (why) {
+        this.notice = why;
+        this.changed();
+        return;
+      }
       this.circuit.connect(this.pending, r);
       this.pending = null;
+      this.circuitChanged();
     }
-    this.changed();
+  }
+
+  /** A drag just finished (the part stays selected). */
+  endDrag() {
+    this.dragEndedAt = performance.now();
   }
 
   cancel() {
-    if (this.pending === null && this.selectedWire === null) return;
+    if (performance.now() - this.dragEndedAt < 250) return;
+    if (this.pending === null && this.selectedWire === null && this.selectedPart === null && this.notice === null) return;
     this.pending = null;
     this.selectedWire = null;
+    this.selectedPart = null;
+    this.notice = null;
     this.changed();
   }
 
   selectWire(id: string | null) {
     this.pending = null;
+    this.selectedPart = null;
+    this.notice = null;
     this.selectedWire = id;
+    this.changed();
+  }
+
+  selectPart(id: string | null) {
+    this.pending = null;
+    this.selectedWire = null;
+    this.notice = null;
+    this.selectedPart = id;
+    this.changed();
+  }
+
+  /** Drag a part: its wires follow. */
+  movePart(id: string, x: number, z: number) {
+    const p = this.placementOf(id);
+    this.placements.set(id, { ...p, x, z });
+    this.changed();
+  }
+
+  rotatePart(id: string) {
+    const p = this.placementOf(id);
+    this.placements.set(id, { ...p, rot: (p.rot + 1) % 4 });
+    this.changed();
+  }
+
+  /** Put every part back where the standard bench has it. */
+  resetLayout() {
+    this.placements.clear();
     this.changed();
   }
 
@@ -117,31 +188,22 @@ export class BenchStore {
     if (!this.selectedWire) return;
     this.circuit.disconnect(this.selectedWire);
     this.selectedWire = null;
-    this.changed();
+    this.circuitChanged();
   }
 
   removeWires() {
     this.circuit.clearWires();
     this.pending = null;
     this.selectedWire = null;
-    this.changed();
+    this.notice = null;
+    this.circuitChanged();
   }
 
   wireItForMe() {
-    const partOf = (i: string) => this.circuit.partList.find((p) => p.id === i)?.partId;
-    const nearestGnd = (partPin: PinRef): PinRef => {
-      const to = pinPosition(partPin, partOf);
-      const gnds: PinRef[] = ["uno:GND1", "uno:GND2", "uno:GND3"];
-      if (!to) return gnds[0];
-      const dist = (r: PinRef) => {
-        const p = pinPosition(r, partOf)!;
-        return Math.hypot(p[0] - to[0], p[2] - to[2]);
-      };
-      return gnds.reduce((best, r) => (dist(r) < dist(best) ? r : best));
-    };
-    wireItForMe(this.circuit, this.lesson, nearestGnd);
+    wireItForMe(this.circuit, this.lesson, this.placementOf);
     this.pending = null;
-    this.changed();
+    this.notice = null;
+    this.circuitChanged();
   }
 
   toggleTopView() {
@@ -152,11 +214,6 @@ export class BenchStore {
 
 export function useBench(store: BenchStore): BenchSnapshot {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-}
-
-/** "Uno D13", "LED module SIG": for tooltips and lists. */
-export function pinLabel(circuit: Circuit, r: PinRef): string {
-  return circuit.describe(r);
 }
 
 export function pinHint(circuit: Circuit, r: PinRef): string | undefined {

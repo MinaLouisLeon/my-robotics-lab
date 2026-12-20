@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { pinPosition, wireColour, wirePath, type WireRole } from "@/lib/bench/layout";
+import { pinPosition, wireColour, wirePath, type Placement, type WireRole } from "@/lib/bench/layout";
 import type { PinRef } from "@/lib/sim/circuit";
 
 interface WireView {
@@ -13,15 +13,19 @@ interface WireView {
   index: number;
 }
 
-function Jumper({ wire, partOf, selected, onSelect }: { wire: WireView; partOf: (i: string) => string | undefined; selected: boolean; onSelect: () => void }) {
+type Lookup = { partOf: (i: string) => string | undefined; placementOf: (i: string) => Placement };
+
+function Jumper({ wire, lookup, selected, onSelect }: { wire: WireView; lookup: Lookup; selected: boolean; onSelect: () => void }) {
   const [hover, setHover] = useState(false);
+  // `lookup` changes whenever a part moves, so the wire is rebuilt and follows it
   const geo = useMemo(() => {
-    const a = pinPosition(wire.a, partOf);
-    const b = pinPosition(wire.b, partOf);
+    const a = pinPosition(wire.a, lookup.partOf, lookup.placementOf);
+    const b = pinPosition(wire.b, lookup.partOf, lookup.placementOf);
     if (!a || !b) return null;
     const curve = new THREE.CatmullRomCurve3(wirePath(a, b).map((p) => new THREE.Vector3(...p)), false, "centripetal");
     return new THREE.TubeGeometry(curve, 64, 0.055, 8, false);
-  }, [wire.a, wire.b, partOf]);
+  }, [wire.a, wire.b, lookup]);
+  useEffect(() => () => geo?.dispose(), [geo]);
   if (!geo) return null;
   const colour = wireColour(wire.role, wire.index);
   return (
@@ -37,6 +41,7 @@ function Jumper({ wire, partOf, selected, onSelect }: { wire: WireView; partOf: 
         setHover(false);
         document.body.style.cursor = "";
       }}
+      onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -54,19 +59,19 @@ function Jumper({ wire, partOf, selected, onSelect }: { wire: WireView; partOf: 
 
 export default function Wires({
   wires,
-  partOf,
+  lookup,
   selected,
   onSelect,
 }: {
   wires: WireView[];
-  partOf: (i: string) => string | undefined;
+  lookup: Lookup;
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
     <group>
       {wires.map((w) => (
-        <Jumper key={w.id} wire={w} partOf={partOf} selected={selected === w.id} onSelect={() => onSelect(w.id)} />
+        <Jumper key={w.id} wire={w} lookup={lookup} selected={selected === w.id} onSelect={() => onSelect(w.id)} />
       ))}
     </group>
   );

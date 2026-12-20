@@ -3,6 +3,8 @@
 // "uno:GND" means any of the Uno's GND pins (they are connected inside the board).
 
 import { Circuit, type PinRef } from "../sim/circuit";
+import { BB_RAIL_HOLES } from "../sim/parts";
+import { HOME, pinPosition, type Placement } from "../bench/layout";
 
 export interface Connection {
   a: PinRef; // the Uno side
@@ -11,7 +13,7 @@ export interface Connection {
 }
 
 /** The standard bench: one of each part, the instance id is the part id. */
-export const BENCH_PARTS = ["uno", "led", "button", "buzzer", "rgb", "pot", "hcsr04", "servo", "oled"] as const;
+export const BENCH_PARTS = ["uno", "breadboard", "led", "button", "buzzer", "rgb", "pot", "hcsr04", "servo", "oled"] as const;
 
 const led: Connection[] = [
   { a: "uno:D13", b: "led:SIG", why: "the pin the sketch switches on and off" },
@@ -69,10 +71,14 @@ export const LESSON_WIRING: Record<string, Connection[]> = {
   lesson11_radar: [...button, ...buzzer, ...sonar, ...servo, ...oled],
 };
 
-/** The parts a lesson uses (always including the Uno). */
+/**
+ * The parts a lesson uses (always including the Uno). A lesson with more than one module
+ * also gets the breadboard: an Uno pin takes one wire, so shared 5V / GND go through its rails.
+ */
 export function lessonParts(lesson: string): string[] {
   const ids = new Set<string>(["uno"]);
   for (const c of LESSON_WIRING[lesson] ?? []) ids.add(c.b.split(":")[0]);
+  if (ids.size > 2) ids.add("breadboard");
   return BENCH_PARTS.filter((p) => ids.has(p));
 }
 
@@ -97,14 +103,51 @@ export function wiringProgress(circuit: Circuit, lesson: string): WiringProgress
 }
 
 /**
- * "Wire it for me": adds the missing wires. `pickGnd` chooses which Uno GND pin a ground
- * wire uses (the bench picks the nearest); by default they are spread over all three.
+ * "Wire it for me": adds the missing wires, the way a person would on a real bench.
+ * Signal pins get a direct wire. When a breadboard is on the bench, 5V and GND go to its
+ * power rails once, and every part that needs power takes it from the nearest free rail hole.
  */
-export function wireItForMe(circuit: Circuit, lesson: string, pickGnd?: (partPin: PinRef) => PinRef): void {
-  let gnd = 0;
+export function wireItForMe(circuit: Circuit, lesson: string, placementOf: (instance: string) => Placement = (i) => HOME[i] ?? HOME.uno): void {
+  const partOf = (i: string) => circuit.partList.find((p) => p.id === i)?.partId;
+  const pos = (r: PinRef) => pinPosition(r, partOf, placementOf);
+  const dist = (a: PinRef, b: PinRef) => {
+    const pa = pos(a);
+    const pb = pos(b);
+    return pa && pb ? Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) : Infinity;
+  };
+  const nearestFree = (from: PinRef, options: PinRef[]): PinRef | undefined =>
+    options.filter((r) => !circuit.wireAt(r)).sort((x, y) => dist(from, x) - dist(from, y))[0];
+  const gndPins: PinRef[] = ["uno:GND1", "uno:GND2", "uno:GND3"];
+  const hasBoard = circuit.partList.some((p) => p.partId === "breadboard");
+  const rail = (name: string): PinRef[] => Array.from({ length: BB_RAIL_HOLES }, (_, i) => `breadboard:${name}${i + 1}` as PinRef);
+
+  /** The rail that carries an Uno supply pin, wiring it up first if needed. */
+  const railFor = (supply: "5V" | "GND"): PinRef[] | null => {
+    const [first, second] = supply === "5V" ? ["BP", "TP"] : ["BN", "TN"];
+    const unoPins = supply === "5V" ? (["uno:5V"] as PinRef[]) : gndPins;
+    for (const name of [first, second]) {
+      const holes = rail(name);
+      if (unoPins.some((u) => circuit.connected(u, holes[0]))) return holes;
+    }
+    const holes = rail(first);
+    const from = supply === "5V" ? "uno:5V" : nearestFree(holes[0], gndPins);
+    if (!from || circuit.wireAt(from)) return null; // the Uno pin is already used for something else
+    const hole = nearestFree(from, holes);
+    if (!hole) return null;
+    circuit.connect(from, hole);
+    return holes;
+  };
+
   for (const c of wiringProgress(circuit, lesson).missing) {
-    const a: PinRef = c.a === "uno:GND" ? (pickGnd?.(c.b) ?? `uno:GND${(gnd++ % 3) + 1}`) : c.a;
-    circuit.connect(a, c.b);
+    const supply = c.a === "uno:5V" ? "5V" : c.a === "uno:GND" ? "GND" : null;
+    if (supply && hasBoard) {
+      const holes = railFor(supply);
+      const hole = holes && nearestFree(c.b, holes);
+      if (hole) circuit.connect(hole, c.b);
+      continue;
+    }
+    const a = c.a === "uno:GND" ? nearestFree(c.b, gndPins) : c.a;
+    if (a) circuit.connect(a, c.b);
   }
 }
 

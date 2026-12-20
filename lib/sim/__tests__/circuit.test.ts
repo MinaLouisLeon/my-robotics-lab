@@ -15,6 +15,27 @@ describe("Circuit wires", () => {
     expect(c.wires).toHaveLength(0);
   });
 
+  it("allows one wire per pin and says why", () => {
+    const c = bench("led", "button");
+    expect(c.connect("uno:GND1", "led:GND")).not.toBeNull();
+    expect(c.whyNot("uno:GND1", "button:GND")).toMatch(/already has a wire.*breadboard/);
+    expect(c.connect("uno:GND1", "button:GND")).toBeNull();
+    expect(c.connect("uno:GND2", "button:GND")).not.toBeNull(); // another GND pin is fine
+  });
+
+  it("joins breadboard holes like a real breadboard", () => {
+    const c = bench("breadboard", "led", "button");
+    c.connect("uno:D13", "breadboard:A5");
+    c.connect("breadboard:E5", "led:SIG");
+    c.connect("breadboard:F5", "button:OUT");
+    expect(c.connected("uno:D13", "led:SIG")).toBe(true); // A–E of a column
+    expect(c.connected("uno:D13", "button:OUT")).toBe(false); // the centre channel separates F–J
+    c.connect("uno:5V", "breadboard:TP1");
+    c.connect("breadboard:TP25", "button:VCC");
+    expect(c.connected("uno:5V", "button:VCC")).toBe(true); // a rail runs the whole length
+    expect(c.connected("uno:5V", "breadboard:BP1")).toBe(false); // the other rails are separate
+  });
+
   it("rejects pins that do not exist", () => {
     const c = bench("led");
     expect(() => c.connect("uno:D14", "led:SIG")).toThrow();
@@ -60,10 +81,10 @@ describe("Circuit checks", () => {
     expect(codes(c)).toContain("error:short");
   });
 
-  it("finds a short through a part: VCC and GND of the same part on 5V and GND swapped", () => {
-    const c = bench("pot");
-    c.connect("uno:5V", "pot:VCC");
-    c.connect("pot:VCC", "uno:GND1");
+  it("finds a short through the breadboard: 5V and GND on the same rail", () => {
+    const c = bench("breadboard");
+    c.connect("uno:5V", "breadboard:TP1");
+    c.connect("breadboard:TP9", "uno:GND1");
     expect(codes(c)).toContain("error:short");
   });
 
@@ -87,9 +108,10 @@ describe("Circuit checks", () => {
   });
 
   it("finds two outputs on one wire", () => {
-    const c = bench("button", "pot");
-    c.connect("uno:D2", "button:OUT");
-    c.connect("uno:D2", "pot:OUT");
+    const c = bench("breadboard", "button", "pot");
+    c.connect("uno:D2", "breadboard:A3");
+    c.connect("breadboard:B3", "button:OUT");
+    c.connect("breadboard:C3", "pot:OUT");
     expect(codes(c)).toContain("error:two-outputs");
   });
 

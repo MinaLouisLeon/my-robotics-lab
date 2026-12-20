@@ -12,6 +12,8 @@ Show the distance on a 128 × 64 pixel **OLED** screen, in big numbers with a ba
 | **A4** | OLED **SDA** | I²C data |
 | **5V / D7 / D8 / GND** | HC-SR04 **VCC / TRIG / ECHO / GND** | the distance, like lesson 7 |
 
+**Sharing 5V and GND:** each Uno pin takes only one jumper wire. Run one wire from the Uno's **5V** to the breadboard's **+ rail** (red line) and one from **GND** to the **− rail** (blue line). Then wire each part's VCC and GND to holes on those rails: every hole along a rail is connected.
+
 ## 💡 New ideas
 | Code | What it means |
 |---|---|

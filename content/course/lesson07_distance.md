@@ -12,6 +12,8 @@ Measure distance with the **HC-SR04** ultrasonic sensor, in your own function th
 | **GND** | HC-SR04 **GND** | |
 | **D5 / D6 / D3 / GND** | RGB LED **R / G / B / GND** | the zones, like lesson 5 |
 
+**Sharing 5V and GND:** each Uno pin takes only one jumper wire. Run one wire from the Uno's **5V** to the breadboard's **+ rail** (red line) and one from **GND** to the **− rail** (blue line). Then wire each part's VCC and GND to holes on those rails: every hole along a rail is connected.
+
 ## 💡 New ideas
 | Code | What it means |
 |---|---|

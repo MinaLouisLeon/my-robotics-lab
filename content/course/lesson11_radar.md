@@ -14,6 +14,8 @@ Everything from the standard bench except the LEDs:
 | **GND / 5V / D10** | servo **brown / red / orange** |
 | **GND / 5V / A5 / A4** | OLED **GND / VCC / SCL / SDA** |
 
+**Sharing 5V and GND:** each Uno pin takes only one jumper wire. Run one wire from the Uno's **5V** to the breadboard's **+ rail** (red line) and one from **GND** to the **− rail** (blue line). Then wire each part's VCC and GND to holes on those rails: every hole along a rail is connected.
+
 ## 💡 New ideas
 | Code | What it means |
 |---|---|

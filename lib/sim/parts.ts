@@ -11,7 +11,8 @@ export type PinKind =
   | "analog" // Uno analog input A0–A5 (also usable as digital)
   | "in" // a part's signal input (the Uno drives it)
   | "out" // a part's signal output (the part drives it)
-  | "reset"; // Uno RESET (not used by lessons)
+  | "reset" // Uno RESET (not used by lessons)
+  | "hole"; // a breadboard hole: passes connections through, drives nothing
 
 export interface PinDef {
   id: string; // unique within the part, e.g. "D13", "SIG"
@@ -32,7 +33,7 @@ export interface PinDef {
 export interface PartDef {
   id: string;
   name: string;
-  group: "board" | "outputs" | "inputs" | "sensors" | "actuators";
+  group: "board" | "wiring" | "outputs" | "inputs" | "sensors" | "actuators";
   summary: string;
   pins: PinDef[];
 }
@@ -78,8 +79,46 @@ export const UNO: PartDef = {
   ],
 };
 
+/**
+ * Half-size breadboard (400 holes). Terminal holes A1…J30: each column's A–E are joined,
+ * and F–J are joined (the centre channel separates them). Four power rails of 25 holes:
+ * TP / TN along the top edge (+ and −), BP / BN along the bottom edge.
+ */
+export const BB_COLUMNS = 30;
+export const BB_RAIL_HOLES = 25;
+export const BB_ROWS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"] as const;
+export const BB_RAILS = ["TP", "TN", "BP", "BN"] as const;
+
+const breadboardPins: PinDef[] = [
+  ...BB_RAILS.flatMap((rail) =>
+    Array.from({ length: BB_RAIL_HOLES }, (_, i) => ({
+      id: `${rail}${i + 1}`,
+      label: `${rail.endsWith("P") ? "+" : "−"} rail`,
+      kind: "hole" as const,
+      internal: rail,
+      hint: rail.endsWith("P") ? "Power rail (+): every hole along this red line is connected." : "Ground rail (−): every hole along this blue line is connected.",
+    })),
+  ),
+  ...BB_ROWS.flatMap((row) =>
+    Array.from({ length: BB_COLUMNS }, (_, c) => ({
+      id: `${row}${c + 1}`,
+      label: `${row}${c + 1}`,
+      kind: "hole" as const,
+      internal: `${"ABCDE".includes(row) ? "L" : "R"}${c + 1}`,
+      hint: `Joined to ${"ABCDE".includes(row) ? "A–E" : "F–J"} of column ${c + 1}.`,
+    })),
+  ),
+];
+
 export const PARTS: PartDef[] = [
   UNO,
+  {
+    id: "breadboard",
+    name: "Breadboard (400 holes)",
+    group: "wiring",
+    summary: "Shares a pin with many parts: each rail and each half-column is one connection.",
+    pins: breadboardPins,
+  },
   {
     id: "led",
     name: "5 mm LED module",
@@ -179,8 +218,15 @@ export function getPart(id: string): PartDef {
   return part;
 }
 
+const pinMaps = new Map<string, Map<string, PinDef>>();
+
 export function getPin(partId: string, pinId: string): PinDef {
-  const pin = getPart(partId).pins.find((p) => p.id === pinId);
+  let pins = pinMaps.get(partId);
+  if (!pins) {
+    pins = new Map(getPart(partId).pins.map((p) => [p.id, p]));
+    pinMaps.set(partId, pins);
+  }
+  const pin = pins.get(pinId);
   if (!pin) throw new Error(`Part "${partId}" has no pin "${pinId}"`);
   return pin;
 }

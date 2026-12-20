@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LessonInfo } from "@/lib/course/lessons";
 import { getPart } from "@/lib/sim/parts";
 import { LESSON_WIRING, type Connection } from "@/lib/course/wiring";
@@ -42,6 +42,13 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   const frame = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [hover, setHover] = useState<HoverInfo>(null);
+  const [zoomTip, setZoomTip] = useState(false);
+  const zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const onPlainWheel = useCallback(() => {
+    setZoomTip(true);
+    clearTimeout(zoomTimer.current);
+    zoomTimer.current = setTimeout(() => setZoomTip(false), 1600);
+  }, []);
   const lesson = lessons.find((l) => l.id === snap.lesson) ?? lessons[0];
   const { progress, issues, circuit } = snap;
   const errors = issues.filter((i) => i.level === "error");
@@ -82,6 +89,8 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         <div className="ml-auto flex flex-wrap gap-2">
           {total > 0 && !progress.complete && <ToolButton onClick={() => store.wireItForMe()}>Wire it for me</ToolButton>}
           {snap.selectedWire && <ToolButton onClick={() => store.removeSelectedWire()}>Remove this wire</ToolButton>}
+          {snap.selectedPart && <ToolButton onClick={() => store.rotatePart(snap.selectedPart!)}>Rotate (R)</ToolButton>}
+          <ToolButton onClick={() => store.resetLayout()}>Tidy the bench</ToolButton>
           {snap.wires.length > 0 && <ToolButton onClick={() => store.removeWires()}>Remove all wires</ToolButton>}
           <ToolButton onClick={() => store.toggleTopView()} pressed={snap.topView}>
             Top view
@@ -95,14 +104,23 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
       <div className="flex min-h-0 flex-1">
         {/* the bench */}
         <div className="relative min-w-0 flex-1 bg-mat">
-          <BenchScene store={store} onHover={setHover} />
+          <BenchScene store={store} onHover={setHover} wheelZoom={full} onPlainWheel={onPlainWheel} />
           <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
             {snap.pending
               ? `${circuit.describe(snap.pending)} picked up. Now click the pin it should connect to (Esc cancels).`
-              : snap.selectedWire
-                ? "Wire selected. Press Delete or “Remove this wire”."
-                : "Click a pin, then the pin it should connect to."}
+              : snap.notice
+                ? snap.notice
+                : snap.selectedWire
+                  ? "Wire selected. Press Delete or “Remove this wire”."
+                  : snap.selectedPart
+                    ? `${partName(snap.parts.find((p) => p.id === snap.selectedPart)?.partId)}: drag to move · R rotates`
+                    : "Click a pin, then the pin it should connect to. Drag a part to move it."}
           </p>
+          {zoomTip && (
+            <p className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
+              To zoom, scroll while holding Ctrl, or pinch on the trackpad
+            </p>
+          )}
         </div>
         {hover && (
           <div className="bench-tip pointer-events-none fixed z-50" style={{ left: hover.x + 14, top: hover.y + 18 }} role="tooltip">
@@ -217,6 +235,10 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
       </div>
     </div>
   );
+}
+
+function partName(partId: string | undefined): string {
+  return partId ? getPart(partId).name : "Part";
 }
 
 /** Keep the checklist in the lesson's own order. */

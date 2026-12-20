@@ -48,6 +48,7 @@ export class Circuit {
   private parts = new Map<string, PartInstance>();
   private wireList: Wire[] = [];
   private nextWire = 1;
+  private netCache: { nets: PinRef[][]; byPin: Map<PinRef, PinRef[]> } | null = null;
 
   constructor(parts: PartInstance[] = []) {
     for (const p of parts) this.addPart(p);
@@ -59,12 +60,14 @@ export class Circuit {
     if (this.parts.has(p.id)) throw new Error(`A part with id "${p.id}" is already on the bench`);
     getPart(p.partId); // throws for an unknown part
     this.parts.set(p.id, p);
+    this.netCache = null;
   }
 
   /** Removes the part and every wire on it. */
   removePart(id: string): void {
     this.parts.delete(id);
     this.wireList = this.wireList.filter((w) => !w.a.startsWith(id + ":") && !w.b.startsWith(id + ":"));
+    this.netCache = null;
   }
 
   get partList(): PartInstance[] {
@@ -84,6 +87,7 @@ export class Circuit {
     const part = this.parts.get(inst);
     if (!part) return r;
     const def = getPin(part.partId, pin);
+    if (part.partId === "breadboard") return def.id.match(/^[TB][PN]/) ? `Breadboard ${def.label}` : `Breadboard ${def.id}`;
     const name = part.partId === "uno" ? "Uno" : getPart(part.partId).name;
     return `${name} ${def.kind === "gnd" && part.partId === "uno" ? "GND" : def.id}`;
   }
@@ -94,26 +98,41 @@ export class Circuit {
     return this.wireList;
   }
 
-  /**
-   * Adds a wire. Returns the wire, or null when it would do nothing
-   * (same pin twice, or the two pins are already joined by a wire).
-   */
-  connect(a: PinRef, b: PinRef): Wire | null {
+  /** The wire plugged into a pin, if any. A pin or hole takes one jumper wire. */
+  wireAt(r: PinRef): Wire | undefined {
+    return this.wireList.find((w) => w.a === r || w.b === r);
+  }
+
+  /** Why a wire from a to b cannot be added, or null when it can. */
+  whyNot(a: PinRef, b: PinRef): string | null {
     this.pinDef(a); // throws for unknown pins
     this.pinDef(b);
-    if (a === b) return null;
-    if (this.wireList.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return null;
+    if (a === b) return "A wire needs two different pins.";
+    for (const r of [a, b]) {
+      if (this.wireAt(r)) {
+        return `${this.describe(r)} already has a wire. To share it, run that wire to the breadboard and connect the others there.`;
+      }
+    }
+    return null;
+  }
+
+  /** Adds a wire. Returns null when it is not allowed (see whyNot). */
+  connect(a: PinRef, b: PinRef): Wire | null {
+    if (this.whyNot(a, b)) return null;
     const wire = { id: `w${this.nextWire++}`, a, b };
     this.wireList.push(wire);
+    this.netCache = null;
     return wire;
   }
 
   disconnect(wireId: string): void {
     this.wireList = this.wireList.filter((w) => w.id !== wireId);
+    this.netCache = null;
   }
 
   clearWires(): void {
     this.wireList = [];
+    this.netCache = null;
   }
 
   // ---------- nets ----------
@@ -130,6 +149,11 @@ export class Circuit {
    * a part (the Uno's three GND pins). Pins with no connection are left out.
    */
   nets(): PinRef[][] {
+    return this.netIndex().nets;
+  }
+
+  private netIndex(): { nets: PinRef[][]; byPin: Map<PinRef, PinRef[]> } {
+    if (this.netCache) return this.netCache;
     const parent = new Map<PinRef, PinRef>();
     const find = (x: PinRef): PinRef => {
       let r = x;
@@ -163,12 +187,16 @@ export class Circuit {
     }
     // a net is only interesting when something is wired: drop the Uno's internal-only GND group
     const wired = new Set(this.wireList.flatMap((w) => [w.a, w.b]));
-    return [...groups.values()].filter((net) => net.some((x) => wired.has(x)));
+    const nets = [...groups.values()].filter((net) => net.some((x) => wired.has(x)));
+    const byPin = new Map<PinRef, PinRef[]>();
+    for (const net of nets) for (const x of net) byPin.set(x, net);
+    this.netCache = { nets, byPin };
+    return this.netCache;
   }
 
   /** The net a pin belongs to (just the pin itself when nothing is wired to it). */
   netOf(r: PinRef): PinRef[] {
-    return this.nets().find((n) => n.includes(r)) ?? [r];
+    return this.netIndex().byPin.get(r) ?? [r];
   }
 
   /** True when the two pins are electrically connected. */
@@ -249,7 +277,7 @@ export class Circuit {
 
     // parts that are used (a signal pin is wired) but have no power
     for (const p of this.parts.values()) {
-      if (p.partId === "uno") continue;
+      if (p.partId === "uno" || p.partId === "breadboard") continue;
       const pins = getPart(p.partId).pins;
       const used = pins.some((pin) => !["vcc", "gnd"].includes(pin.kind) && this.isWired(ref(p.id, pin.id)));
       if (!used) continue;

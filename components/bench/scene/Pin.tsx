@@ -17,7 +17,20 @@ const RING: Record<PinLook, string | null> = {
 export type PinHover = (info: { x: number; y: number } | null) => void;
 
 /** A clickable pin end: a socket on the Uno or the tip of a male pin on a part. */
-export default function Pin({ pos, look, onClick, onHover }: { pos: Vec3; look: PinLook; onClick: () => void; onHover: PinHover }) {
+export default function Pin({
+  pos,
+  look,
+  onClick,
+  onHover,
+  hit = [0.24, 0.5, 0.3],
+}: {
+  pos: Vec3;
+  look: PinLook;
+  onClick: () => void;
+  onHover: PinHover;
+  /** Size of the invisible hit box. Breadboard holes need a smaller one: rows are one pitch apart. */
+  hit?: Vec3;
+}) {
   const [hover, setHover] = useState(false);
   const ring = hover ? "#f5c518" : RING[look];
   return (
@@ -36,12 +49,14 @@ export default function Pin({ pos, look, onClick, onHover }: { pos: Vec3; look: 
           document.body.style.cursor = "";
           onHover(null);
         }}
+        // pressing a pin must not start dragging the part it belongs to
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           onClick();
         }}
       >
-        <boxGeometry args={[0.24, 0.5, 0.3]} />
+        <boxGeometry args={hit} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
       {ring && (

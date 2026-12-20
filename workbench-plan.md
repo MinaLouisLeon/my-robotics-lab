@@ -76,6 +76,8 @@ Like the iCodeJuniors "standard robot", **every lesson uses the same pin map**, 
 | SG90 servo | brown GND, red 5V, orange signal | GND, 5V, **D10** |
 | OLED 0.96" SSD1306 (I²C, 0x3C) | GND, VCC, SCL, SDA | GND, 5V, **A5**, **A4** |
 
+**Breadboard (added 2026-12-20, user):** an Uno pin takes **one** jumper wire, like a real header socket. Lessons with more than one part also have a half-size breadboard (400 holes): 5V goes to its **+ rail**, GND to its **− rail**, and each part takes power from the rails. "Wire it for me" wires it this way.
+
 **Why these pins (teacher note):**
 - `tone()` borrows Timer 2, which also drives PWM on D3 and D11. `Servo` borrows Timer 1 (PWM on D9 and D10).
 - So the RGB LED gets D5, D6 and D3.
