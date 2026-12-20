@@ -11,6 +11,7 @@ import { InputsPanel, SerialMonitor } from "./RunPanels";
 import StepsPanel from "./StepsPanel";
 import { FreePanel, PartsTray } from "./FreeBuild";
 import WiresPanel from "./WiresPanel";
+import Tour, { openTour } from "./Tour";
 import { FREE } from "@/lib/bench/free";
 import { wiringProgress } from "@/lib/course/wiring";
 import { PANEL_DEFAULT, PANEL_MAX, PANEL_MIN, setPanelWidth, usePanelWidth } from "./panelWidth";
@@ -231,6 +232,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           )}
           <ToolButton onClick={() => store.resetLayout()}>Tidy the bench</ToolButton>
           {snap.wires.length > 0 && <ToolButton onClick={() => store.removeWires()}>Remove all wires</ToolButton>}
+          <ToolButton onClick={openTour}>Tour</ToolButton>
           <ToolButton onClick={() => store.toggleTopView()} pressed={snap.topView}>
             Top view
           </ToolButton>
@@ -261,6 +263,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                     ? `${circuit.nameOf(snap.selectedPart)}: drag to move · R rotates${free && snap.selectedPart !== "uno" ? " · Delete removes it" : ""}`
                     : "Click a pin, then the pin it should connect to. Drag a part to move it."}
           </p>
+          <Tour />
           {zoomTip && (
             <p className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
               To zoom, scroll while holding Ctrl, or pinch on the trackpad
