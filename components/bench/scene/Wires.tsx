@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
-import { pinPosition, wireColour, wirePath, type Placement, type WireRole } from "@/lib/bench/layout";
+import { pinPosition, wireColour, wirePath, type Placement, type Vec3, type WireRole } from "@/lib/bench/layout";
 import type { PinRef } from "@/lib/sim/circuit";
 
 interface WireView {
@@ -13,7 +13,8 @@ interface WireView {
   index: number;
 }
 
-type Lookup = { partOf: (i: string) => string | undefined; placementOf: (i: string) => Placement };
+/** Where parts are. `position`, when given, finds a pin's place instead of the course bench's layout (the robot bench). */
+type Lookup = { partOf: (i: string) => string | undefined; placementOf: (i: string) => Placement; position?: (r: PinRef) => Vec3 | null };
 
 type WireHover = (info: { x: number; y: number } | null) => void;
 
@@ -21,8 +22,9 @@ function Jumper({ wire, lookup, selected, onSelect, onHover }: { wire: WireView;
   const [hover, setHover] = useState(false);
   // `lookup` changes whenever a part moves, so the wire is rebuilt and follows it
   const geo = useMemo(() => {
-    const a = pinPosition(wire.a, lookup.partOf, lookup.placementOf);
-    const b = pinPosition(wire.b, lookup.partOf, lookup.placementOf);
+    const at = (r: PinRef) => (lookup.position ? lookup.position(r) : pinPosition(r, lookup.partOf, lookup.placementOf));
+    const a = at(wire.a);
+    const b = at(wire.b);
     if (!a || !b) return null;
     const curve = new THREE.CatmullRomCurve3(wirePath(a, b).map((p) => new THREE.Vector3(...p)), false, "centripetal");
     return new THREE.TubeGeometry(curve, 64, 0.055, 8, false);

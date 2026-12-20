@@ -4,11 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node tools/sync-robot.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "check:sketches": "node tools/check-sketches.mjs"
+    "check:sketches": "node tools/check-sketches.mjs",
+    "sync:robot": "node tools/sync-robot.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

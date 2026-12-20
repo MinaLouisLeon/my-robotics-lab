@@ -73,7 +73,7 @@ function FocusRig({ hint }: { hint: { focus: Vec3; n: number } | null }) {
 }
 
 /** Wheel zooms only with Ctrl held (or a trackpad pinch), so plain scrolling still scrolls the page. */
-function CtrlWheelZoom({ always, onPlainWheel }: { always: boolean; onPlainWheel: () => void }) {
+export function CtrlWheelZoom({ always, onPlainWheel }: { always: boolean; onPlainWheel: () => void }) {
   const gl = useThree((s) => s.gl);
   useEffect(() => {
     const host = gl.domElement.parentElement;

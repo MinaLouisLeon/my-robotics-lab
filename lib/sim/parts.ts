@@ -12,7 +12,12 @@ export type PinKind =
   | "in" // a part's signal input (the Uno drives it)
   | "out" // a part's signal output (the part drives it)
   | "reset" // Uno RESET (not used by lessons)
-  | "hole"; // a breadboard hole: passes connections through, drives nothing
+  | "hole" // a breadboard hole: passes connections through, drives nothing
+  // robot parts (assembly, plan W10)
+  | "supply" // gives the voltage in `volts`: battery +, a 5 V converter's OUT+
+  | "passive" // resistor, capacitor, transistor, switch, speaker, button legs: carries current, drives nothing on its own
+  | "drive" // a motor driver's output: only a motor may be wired to it
+  | "motor"; // a motor's terminal: only a motor driver may drive it
 
 export interface PinDef {
   id: string; // unique within the part, e.g. "D13", "SIG"
@@ -28,6 +33,14 @@ export interface PinDef {
   internal?: string;
   /** Short help shown when the pin is hovered. */
   hint?: string;
+  /** supply only: the voltage it gives. */
+  volts?: number;
+  /** vcc only: the supply voltages this power input takes, [lowest, highest]. Checked when given. */
+  accepts?: [number, number];
+  /** Signal input only: the highest voltage it survives (3.3 for the ESP32-S3's pins). */
+  maxVolts?: number;
+  /** Electrolytic capacitor leg: "+" must never reach GND, "-" never a supply. */
+  polarity?: "+" | "-";
 }
 
 export interface PartDef {
@@ -36,6 +49,30 @@ export interface PartDef {
   group: "board" | "wiring" | "outputs" | "inputs" | "sensors" | "actuators";
   summary: string;
   pins: PinDef[];
+  /** Name in pin descriptions ("Mega D14"); the full name when not given. */
+  short?: string;
+  /** Boards only: the voltage of a HIGH on its signal pins (5 for the Mega and the Uno). */
+  logicVolts?: number;
+  /** Resistors only: the value in ohms (the simulator works out simple dividers with it). */
+  ohms?: number;
+  /**
+   * A shield pressed onto a board (`PartInstance.on`): it covers every socket of that board
+   * except `free`, so those are the only ones that still take a jumper wire.
+   */
+  mount?: { board: string; free: string[] };
+  /**
+   * Plugs into a breadboard: these pins are legs, and a leg in a hole is connected to it with no wire.
+   * - `free`: bendable leads (resistors, capacitors): each leg in any hole up to `reach` pitches from the others.
+   * - `pattern`: a fixed footprint (modules, buttons): [column offset, row offset] of each leg from the first one,
+   *   rows counted A = 0 … J = 9 (the centre channel does not count). Terminal holes only.
+   */
+  legs?: { free: string[]; reach: number } | { pattern: Record<string, [number, number]> };
+}
+
+/** The pins of a part that are legs (plugged into a breadboard), in order. */
+export function legPins(def: PartDef): string[] {
+  if (!def.legs) return [];
+  return "free" in def.legs ? def.legs.free : Object.keys(def.legs.pattern);
 }
 
 const unoDigital: PinDef[] = Array.from({ length: 14 }, (_, n) => {
@@ -89,26 +126,59 @@ export const BB_RAIL_HOLES = 25;
 export const BB_ROWS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"] as const;
 export const BB_RAILS = ["TP", "TN", "BP", "BN"] as const;
 
-const breadboardPins: PinDef[] = [
-  ...BB_RAILS.flatMap((rail) =>
-    Array.from({ length: BB_RAIL_HOLES }, (_, i) => ({
-      id: `${rail}${i + 1}`,
-      label: `${rail.endsWith("P") ? "+" : "−"} rail`,
-      kind: "hole" as const,
-      internal: rail,
-      hint: rail.endsWith("P") ? "Power rail (+): every hole along this red line is connected." : "Ground rail (−): every hole along this blue line is connected.",
-    })),
-  ),
-  ...BB_ROWS.flatMap((row) =>
-    Array.from({ length: BB_COLUMNS }, (_, c) => ({
-      id: `${row}${c + 1}`,
-      label: `${row}${c + 1}`,
-      kind: "hole" as const,
-      internal: `${"ABCDE".includes(row) ? "L" : "R"}${c + 1}`,
-      hint: `Joined to ${"ABCDE".includes(row) ? "A–E" : "F–J"} of column ${c + 1}.`,
-    })),
-  ),
-];
+/** The holes of a breadboard with `columns` columns and `railHoles` holes along each rail. */
+export function makeBreadboardPins(columns: number, railHoles: number): PinDef[] {
+  return [
+    ...BB_RAILS.flatMap((rail) =>
+      Array.from({ length: railHoles }, (_, i) => ({
+        id: `${rail}${i + 1}`,
+        label: `${rail.endsWith("P") ? "+" : "−"} rail`,
+        kind: "hole" as const,
+        internal: rail,
+        hint: rail.endsWith("P") ? "Power rail (+): every hole along this red line is connected." : "Ground rail (−): every hole along this blue line is connected.",
+      })),
+    ),
+    ...BB_ROWS.flatMap((row) =>
+      Array.from({ length: columns }, (_, c) => ({
+        id: `${row}${c + 1}`,
+        label: `${row}${c + 1}`,
+        kind: "hole" as const,
+        internal: `${"ABCDE".includes(row) ? "L" : "R"}${c + 1}`,
+        hint: `Joined to ${"ABCDE".includes(row) ? "A–E" : "F–J"} of column ${c + 1}.`,
+      })),
+    ),
+  ];
+}
+
+const breadboardPins = makeBreadboardPins(BB_COLUMNS, BB_RAIL_HOLES);
+
+/** A terminal hole's row (A = 0 … J = 9) and column (from 1), or null for a rail hole. */
+export function holeRowCol(hole: string): { row: number; col: number } | null {
+  const m = hole.match(/^([A-J])(\d+)$/);
+  return m ? { row: BB_ROWS.indexOf(m[1] as (typeof BB_ROWS)[number]), col: Number(m[2]) } : null;
+}
+
+export function holeName(row: number, col: number): string | null {
+  return row >= 0 && row < BB_ROWS.length && col >= 1 ? `${BB_ROWS[row]}${col}` : null;
+}
+
+/**
+ * Where a hole is on a breadboard with `columns` columns, in pitches from the board centre: [x along the
+ * columns, z across the rows]. Rails run in groups of five with one empty pitch between groups. The 3D
+ * layout uses the same numbers, so a leg's reach here matches the model.
+ */
+export function holeGridPos(hole: string, columns: number, railHoles: number): [number, number] | null {
+  const rc = holeRowCol(hole);
+  if (rc) return [rc.col - 1 - (columns - 1) / 2, rc.row < 5 ? -(1.5 + 4 - rc.row) : 1.5 + rc.row - 5];
+  const m = hole.match(/^(TP|TN|BN|BP)(\d+)$/);
+  if (!m) return null;
+  const i = Number(m[2]) - 1;
+  if (i >= railHoles) return null;
+  const groups = Math.ceil(railHoles / 5);
+  const x = Math.floor(i / 5) * 6 + (i % 5) - (groups * 6 - 2) / 2;
+  const z = { TP: -8.5, TN: -7.5, BN: 7.5, BP: 8.5 }[m[1] as "TP"]!;
+  return [x, z];
+}
 
 export const PARTS: PartDef[] = [
   UNO,
@@ -191,7 +261,7 @@ export const PARTS: PartDef[] = [
     group: "sensors",
     summary: "Measures distance with sound echoes (2–400 cm).",
     pins: [
-      { id: "VCC", label: "VCC", kind: "vcc" },
+      { id: "VCC", label: "VCC", kind: "vcc", accepts: [4.5, 5.5] },
       { id: "TRIG", label: "TRIG", kind: "in" },
       { id: "ECHO", label: "ECHO", kind: "out" },
       { id: "GND", label: "GND", kind: "gnd" },
@@ -204,15 +274,23 @@ export const PARTS: PartDef[] = [
     summary: "Turns its arm to an angle from 0° to 180°.",
     pins: [
       { id: "GND", label: "brown (GND)", kind: "gnd" },
-      { id: "VCC", label: "red (5V)", kind: "vcc" },
+      { id: "VCC", label: "red (5V)", kind: "vcc", accepts: [4.8, 6] },
       { id: "SIG", label: "orange (signal)", kind: "in" },
     ],
   },
 ];
 
-const byId = new Map(PARTS.map((p) => [p.id, p]));
+/** Parts that exist only on the robot bench (plan W10); registered by lib/sim/robotParts.ts. */
+const extra: PartDef[] = [];
+let byId: Map<string, PartDef> | null = null;
+
+export function registerParts(parts: readonly PartDef[]): void {
+  for (const p of parts) if (!extra.some((x) => x.id === p.id) && !PARTS.some((x) => x.id === p.id)) extra.push(p);
+  byId = null;
+}
 
 export function getPart(id: string): PartDef {
+  byId ??= new Map([...PARTS, ...extra].map((p) => [p.id, p]));
   const part = byId.get(id);
   if (!part) throw new Error(`Unknown part "${id}"`);
   return part;

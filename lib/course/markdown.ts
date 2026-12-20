@@ -14,7 +14,10 @@ export function inline(text: string): string {
     .map((p) =>
       p.startsWith("`") && p.endsWith("`") && p.length > 1
         ? `<code>${escape(p.slice(1, -1))}</code>`
-        : escape(p).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"),
+        : escape(p)
+            .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+            // *italic*: a word right after the opening star and before the closing one (2 * 3 stays as it is)
+            .replace(/(^|[^*\w])\*([^*\s](?:[^*]*?[^*\s])?)\*(?![*\w])/g, "$1<em>$2</em>"),
     )
     .join("");
 }
