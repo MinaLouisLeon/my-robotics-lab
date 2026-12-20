@@ -23,6 +23,7 @@ export default function Pin({
   onClick,
   onHover,
   hit = [0.24, 0.5, 0.3],
+  passPress = false,
 }: {
   pos: Vec3;
   look: PinLook;
@@ -30,6 +31,8 @@ export default function Pin({
   onHover: PinHover;
   /** Size of the invisible hit box. Breadboard holes need a smaller one: rows are one pitch apart. */
   hit?: Vec3;
+  /** Let a press through to the part, so a board covered in holes can still be dragged from anywhere. */
+  passPress?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const ring = hover ? "#f5c518" : RING[look];
@@ -49,8 +52,10 @@ export default function Pin({
           document.body.style.cursor = "";
           onHover(null);
         }}
-        // pressing a pin must not start dragging the part it belongs to
-        onPointerDown={(e) => e.stopPropagation()}
+        // pressing a module's pin must not start dragging the module
+        onPointerDown={(e) => {
+          if (!passPress) e.stopPropagation();
+        }}
         onClick={(e) => {
           e.stopPropagation();
           onClick();

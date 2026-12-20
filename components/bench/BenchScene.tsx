@@ -146,7 +146,6 @@ function Placed({
         e.stopPropagation();
         if (!e.ray.intersectPlane(FLOOR, hit)) return;
         drag.current = { dx: at.x - hit.x, dz: at.z - hit.z, sx: e.clientX, sy: e.clientY, moved: false };
-        (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
         orbit(false);
       }}
       onPointerMove={(e) => {
@@ -156,6 +155,7 @@ function Placed({
         if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < DRAG_START_PX) return;
         if (!d.moved) {
           d.moved = true;
+          (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
           store.selectPart(id);
           document.body.style.cursor = "grabbing";
         }
@@ -214,7 +214,7 @@ export default function BenchScene({
     pending === r ? "pending" : problem.has(r) ? "problem" : wired.has(r) ? "wired" : pending && !hole ? "target" : "idle";
 
   const pin = (r: PinRef, pos: Vec3, hit?: Vec3) => (
-    <Pin key={r} pos={pos} hit={hit} look={lookOf(r, hit !== undefined)} onClick={() => store.clickPin(r)} onHover={(h) => onHover(h ? { ref: r, ...h } : null)} />
+    <Pin key={r} pos={pos} hit={hit} look={lookOf(r, hit !== undefined)} passPress={hit !== undefined} onClick={() => store.clickPin(r)} onHover={(h) => onHover(h ? { ref: r, ...h } : null)} />
   );
 
   useEffect(() => {

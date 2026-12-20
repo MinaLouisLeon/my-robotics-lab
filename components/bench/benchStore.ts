@@ -110,6 +110,7 @@ export class BenchStore {
 
   /** Click on a pin: first click picks it up, second click makes the wire. */
   clickPin(r: PinRef) {
+    if (this.justDragged()) return; // the click that ends a drag over a hole is not a pin click
     this.selectedWire = null;
     this.selectedPart = null;
     this.notice = null;
@@ -134,13 +135,17 @@ export class BenchStore {
     }
   }
 
+  private justDragged() {
+    return performance.now() - this.dragEndedAt < 250;
+  }
+
   /** A drag just finished (the part stays selected). */
   endDrag() {
     this.dragEndedAt = performance.now();
   }
 
   cancel() {
-    if (performance.now() - this.dragEndedAt < 250) return;
+    if (this.justDragged()) return;
     if (this.pending === null && this.selectedWire === null && this.selectedPart === null && this.notice === null) return;
     this.pending = null;
     this.selectedWire = null;
