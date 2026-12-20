@@ -115,6 +115,8 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   const run = useRunInfo(runner);
   const panelWidth = usePanelWidth();
   const [tab, setTab] = useState<Tab>("lesson");
+  /** Below the lg breakpoint the panel is a sheet over the bench, opened from the toolbar. */
+  const [sheet, setSheet] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [hover, setHover] = useState<HoverInfo>(null);
@@ -216,6 +218,11 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           </ToolButton>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
+          <span className="lg:hidden">
+            <ToolButton onClick={() => setSheet(!sheet)} pressed={sheet}>
+              {free ? "Build panel" : "Lesson panel"}
+            </ToolButton>
+          </span>
           {total > 0 && !progress.complete && <ToolButton onClick={() => store.wireItForMe()}>Wire it for me</ToolButton>}
           {snap.selectedWire && <ToolButton onClick={() => store.removeSelectedWire()}>Remove this wire</ToolButton>}
           {snap.selectedPart && <ToolButton onClick={() => store.rotatePart(snap.selectedPart!)}>Rotate (R)</ToolButton>}
@@ -233,7 +240,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {/* the bench */}
         <div
           className="relative min-w-0 flex-1 bg-mat"
@@ -274,9 +281,29 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
         )}
 
         {/* lesson panel */}
-        <aside className="relative flex shrink-0 flex-col border-l border-line max-lg:hidden" style={{ width: panelWidth }}>
-          <PanelResizer width={panelWidth} />
-          <div className="border-b border-line px-5 py-4">
+        <aside
+          id="lesson-panel"
+          aria-label={free ? "Build panel" : "Lesson panel"}
+          className={`relative flex shrink-0 flex-col border-l border-line bg-paper lg:w-(--panel-w) max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:w-[min(440px,100%)] max-lg:shadow-2xl ${
+            sheet ? "" : "max-lg:hidden"
+          }`}
+          style={{ "--panel-w": `${panelWidth}px` } as React.CSSProperties}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && sheet) setSheet(false);
+          }}
+        >
+          <span className="max-lg:hidden">
+            <PanelResizer width={panelWidth} />
+          </span>
+          <div className="relative border-b border-line px-5 py-4">
+            <button
+              type="button"
+              onClick={() => setSheet(false)}
+              aria-label="Close the panel"
+              className="absolute right-3 top-3 h-8 rounded-md border border-line px-2.5 text-sm font-semibold hover:bg-paper-2 lg:hidden"
+            >
+              Close
+            </button>
             <p className="text-sm text-muted">{free ? "Your own circuit" : `Lesson ${lesson.number}`}</p>
             <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">{free ? "Free build" : lesson.title}</h2>
           </div>

@@ -38,9 +38,22 @@ export function setPanelWidth(w: number, save = true) {
   for (const l of listeners) l();
 }
 
+/** A smaller window may no longer fit the panel: shrink it (without saving the smaller width). */
+function onResize() {
+  if (width === null) return;
+  const w = clamp(width);
+  if (w === width) return;
+  width = w;
+  for (const l of listeners) l();
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
-  return () => listeners.delete(l);
+  if (listeners.size === 1) window.addEventListener("resize", onResize);
+  return () => {
+    listeners.delete(l);
+    if (listeners.size === 0) window.removeEventListener("resize", onResize);
+  };
 }
 
 export function usePanelWidth() {
