@@ -179,8 +179,8 @@ const CHIP_TEXT: SilkText[] = [
 const USB_CHIP_TEXT: SilkText[] = [{ text: "16U2", x: 0, z: 0, size: 0.075, weight: 700 }];
 const CRYSTAL_TEXT: SilkText[] = [{ text: "16.000", x: 0, z: 0, size: 0.1, weight: 700 }];
 
-/** An Arduino Uno R3, built in code. `pins` draws the clickable sockets; `lit` lights the L LED. */
-export default function UnoModel({ pins, lit }: { pins?: React.ReactNode; lit?: boolean }) {
+/** An Arduino Uno R3, built in code. `pins` draws the clickable sockets; `lit` lights the L LED, `tx` the TX LED. */
+export default function UnoModel({ pins, lit, tx }: { pins?: React.ReactNode; lit?: boolean; tx?: boolean }) {
   const board = useBoardGeometry();
   const sockets = useMemo(() => unoLocalSockets(), []);
   const socketHoles = useMemo<V3[]>(() => sockets.map((s) => [s.pos[0], s.pos[1] + 0.001, s.pos[2]]), [sockets]);
@@ -289,13 +289,15 @@ export default function UnoModel({ pins, lit }: { pins?: React.ReactNode; lit?: 
       {/* LEDs: L (pin 13), TX, RX, ON */}
       <mesh position={[-0.55, T + 0.03, -1.62]}>
         <boxGeometry args={[0.16, 0.06, 0.09]} />
-        <meshStandardMaterial color={lit ? "#ffcf6b" : "#8a6d3b"} emissive="#ffb020" emissiveIntensity={lit ? 3 : 0} toneMapped={!lit} />
+        <meshStandardMaterial color={lit ? "#ffcf6b" : "#8a6d3b"} emissive="#ffb020" emissiveIntensity={lit ? 3 : 0} toneMapped={false} />
       </mesh>
-      {[-1.38, -1.2].map((z) => (
-        <mesh key={z} position={[-0.55, T + 0.03, z]} material={plastic("#8a6d3b", 0.4)}>
-          <boxGeometry args={[0.16, 0.06, 0.09]} />
-        </mesh>
-      ))}
+      <mesh position={[-0.55, T + 0.03, -1.38]}>
+        <boxGeometry args={[0.16, 0.06, 0.09]} />
+        <meshStandardMaterial color={tx ? "#ffcf6b" : "#8a6d3b"} emissive="#ffb020" emissiveIntensity={tx ? 3 : 0} toneMapped={false} />
+      </mesh>
+      <mesh position={[-0.55, T + 0.03, -1.2]} material={plastic("#8a6d3b", 0.4)}>
+        <boxGeometry args={[0.16, 0.06, 0.09]} />
+      </mesh>
       <mesh position={[2.45, T + 0.03, 0.3]}>
         <boxGeometry args={[0.16, 0.06, 0.09]} />
         <meshStandardMaterial color="#7dff9a" emissive="#3bff6b" emissiveIntensity={2.2} toneMapped={false} />

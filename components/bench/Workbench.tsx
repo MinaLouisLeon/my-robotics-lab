@@ -6,6 +6,8 @@ import type { LessonInfo } from "@/lib/course/lessons";
 import { getPart } from "@/lib/sim/parts";
 import { LESSON_WIRING, type Connection } from "@/lib/course/wiring";
 import { BenchStore, pinHint, useBench } from "./benchStore";
+import { Runner, useRunInfo } from "./runner";
+import { InputsPanel, SerialMonitor } from "./RunPanels";
 import type { HoverInfo } from "./BenchScene";
 
 // three.js needs the browser (WebGL), so the 3D scene is never prerendered.
@@ -14,7 +16,7 @@ const BenchScene = dynamic(() => import("./BenchScene"), {
   loading: () => <div className="grid h-full place-items-center text-sm text-ink/70">Setting out the bench…</div>,
 });
 
-type Tab = "wiring" | "code";
+type Tab = "wiring" | "code" | "serial";
 
 function ToolButton({ children, onClick, pressed, primary }: { children: React.ReactNode; onClick: () => void; pressed?: boolean; primary?: boolean }) {
   return (
@@ -38,6 +40,8 @@ function ToolButton({ children, onClick, pressed, primary }: { children: React.R
 export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   const [store] = useState(() => new BenchStore(lessons[0].id));
   const snap = useBench(store);
+  const [runner] = useState(() => new Runner());
+  const run = useRunInfo(runner);
   const [tab, setTab] = useState<Tab>("wiring");
   const frame = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
@@ -53,6 +57,23 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
   const { progress, issues, circuit } = snap;
   const errors = issues.filter((i) => i.level === "error");
   const warnings = issues.filter((i) => i.level === "warning");
+
+  // a new lesson means new parts: stop the sketch and show the new bench dark
+  useEffect(() => {
+    runner.setCircuit(snap.circuit);
+  }, [runner, snap.circuit]);
+  useEffect(() => () => runner.dispose(), [runner]);
+
+  // a wiring mistake while running (a short, two outputs on one wire): power off, like a real fuse would
+  const hasErrors = errors.length > 0;
+  useEffect(() => {
+    if (hasErrors && runner.running) runner.stop("Stopped: fix the problems on the Wiring tab, then press Run again.");
+  }, [hasErrors, runner]);
+
+  const toggleRun = () => {
+    if (run.running) runner.stop();
+    else runner.start(snap.circuit, snap.lesson);
+  };
 
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === frame.current);
@@ -86,6 +107,22 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
             ))}
           </select>
         </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleRun}
+            disabled={!run.running && hasErrors}
+            title={!run.running && hasErrors ? "Fix the problems on the Wiring tab first" : undefined}
+            className={`h-9 rounded-md px-4 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              run.running ? "bg-ink text-paper hover:bg-ink/85" : "bg-ok text-paper hover:bg-ok/85"
+            }`}
+          >
+            {run.running ? "■ Stop" : "▶ Run"}
+          </button>
+          <ToolButton onClick={() => runner.setSound(!run.soundOn)} pressed={run.soundOn}>
+            {run.soundOn ? "Sound on" : "Sound off"}
+          </ToolButton>
+        </div>
         <div className="ml-auto flex flex-wrap gap-2">
           {total > 0 && !progress.complete && <ToolButton onClick={() => store.wireItForMe()}>Wire it for me</ToolButton>}
           {snap.selectedWire && <ToolButton onClick={() => store.removeSelectedWire()}>Remove this wire</ToolButton>}
@@ -104,9 +141,11 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
       <div className="flex min-h-0 flex-1">
         {/* the bench */}
         <div className="relative min-w-0 flex-1 bg-mat">
-          <BenchScene store={store} onHover={setHover} wheelZoom={full} onPlainWheel={onPlainWheel} />
+          <BenchScene store={store} runner={runner} onHover={setHover} wheelZoom={full} onPlainWheel={onPlainWheel} />
           <p className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-md bg-ink/85 px-3 py-1.5 text-sm text-paper">
-            {snap.pending
+            {run.note && !snap.pending
+              ? run.note
+              : snap.pending
               ? `${circuit.describe(snap.pending)} picked up. Now click the pin it should connect to (Esc cancels).`
               : snap.notice
                 ? snap.notice
@@ -137,7 +176,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
             <p className="mt-2 text-sm leading-relaxed">{lesson.goal}</p>
           </div>
           <div role="tablist" className="flex gap-1 border-b border-line px-3">
-            {(["wiring", "code"] as Tab[]).map((t) => (
+            {(["wiring", "code", "serial"] as Tab[]).map((t) => (
               <button
                 key={t}
                 role="tab"
@@ -145,7 +184,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                 onClick={() => setTab(t)}
                 className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t ? "border-jumper text-ink" : "border-transparent text-muted hover:text-ink"}`}
               >
-                {t === "wiring" ? "Wiring" : "Code"}
+                {t === "wiring" ? "Wiring" : t === "code" ? "Code" : "Serial Monitor"}
               </button>
             ))}
           </div>
@@ -153,6 +192,7 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "wiring" ? (
               <div className="space-y-5 px-5 py-4">
+                <InputsPanel runner={runner} parts={snap.parts} />
                 {total === 0 ? (
                   <p className="text-sm">Nothing to wire: this lesson only needs the Uno and its USB cable.</p>
                 ) : (
@@ -209,10 +249,12 @@ export default function Workbench({ lessons }: { lessons: LessonInfo[] }) {
                   </section>
                 )}
               </div>
-            ) : (
+            ) : tab === "code" ? (
               <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-relaxed">
                 <code>{lesson.code}</code>
               </pre>
+            ) : (
+              <SerialMonitor runner={runner} />
             )}
           </div>
         </aside>

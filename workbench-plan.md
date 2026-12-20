@@ -148,8 +148,8 @@ The site gets its **own** name, look and 3D style. It does not copy the referenc
 
 1. ✅ 2026-12-20 Scaffold Next.js + R3F, check the static export. (Vercel: the user connects the repo.)
 2. ✅ 2026-12-20 Pin-state model + wiring engine (click pin → pin, connection checks), tested without 3D: `lib/sim/` (parts, circuit, runtime, devices) and `lib/course/wiring.ts`, `npm test`.
-3. ✅ 2026-12-20 3D bench: Uno model, the 8 part models at fixed spots on the standard bench, parts drawer, click-to-wire jumper wires (colour by role, nearest GND for "Wire it for me"), wiring checklist and problems, Code tab, top view, full screen. Free placement of parts (drag) is left for later.
-4. Parts one by one (model + pins + behaviour), in lesson order.
-5. Lesson engine: steps, "Show me", "Wire it for me", Run, Code and Serial tabs.
+3. ✅ 2026-12-20 3D bench: Uno model, the 8 part models at fixed spots on the standard bench, parts drawer, click-to-wire jumper wires (colour by role, nearest GND for "Wire it for me"), wiring checklist and problems, Code tab, top view, full screen. Then (3b, after review): drag to move and R to rotate parts, half-size breadboard with rails (one wire per Uno pin), studio lighting and detailed models.
+4. ✅ 2026-12-20 Parts working on the bench: every part responds to the running sketch (LED and RGB glow, buzzer sound and rings, servo arm, OLED pixels in the real Adafruit font, the Uno's L and TX LEDs) and the inputs work by hand (hold the button, drag the knob, hand over the sensor) or from the side panel. Each part works only when wired right.
+5. Lesson engine: ✅ 2026-12-20 Run / Stop with each lesson's scripted behaviour (`lib/course/behaviours.ts`, tested per lesson), Serial Monitor tab, Sound on/off, Run blocked by wiring errors. Still to do: lesson steps and "Show me".
 6. Lessons 1–11 + free build.
 7. Polish (sound, accessibility, mobile fallback), then release v1.0.

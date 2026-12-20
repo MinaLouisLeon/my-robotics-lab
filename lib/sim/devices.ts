@@ -2,7 +2,7 @@
 // are plain methods; what the bench draws comes from state().
 
 import type { Circuit } from "./circuit";
-import type { Device, DeviceContext, Signal } from "./runtime";
+import { OLED_H, OLED_W, type Device, type DeviceContext, type Screen, type Signal } from "./runtime";
 
 /** Brightness 0…1 of an LED input: PWM duty, or fully on above ~2 V. */
 function brightness(sig: Signal): number {
@@ -137,6 +137,35 @@ export class Ultrasonic implements Device {
   }
 }
 
+export interface OledState {
+  /** 128 × 64 bytes, 1 = lit. All dark when the screen has no power. */
+  pixels: Uint8Array;
+  /** Goes up by one with every picture received, so the bench redraws only then. */
+  version: number;
+  on: boolean;
+}
+
+/** SSD1306 screen: keeps the last picture display() sent; shows it while it has power. */
+export class Oled implements Device, Screen {
+  private pixels: Uint8Array = new Uint8Array(OLED_W * OLED_H);
+  private version = 0;
+  constructor(readonly id: string) {}
+  show(pixels: Uint8Array): void {
+    this.pixels = pixels;
+    this.version++;
+  }
+  update(ctx: DeviceContext): void {
+    // losing power wipes the screen's memory, like the real one
+    if (ctx.supply() < 3 && this.pixels.some((p) => p)) {
+      this.pixels = new Uint8Array(OLED_W * OLED_H);
+      this.version++;
+    }
+  }
+  state(ctx: DeviceContext): OledState {
+    return { pixels: this.pixels, version: this.version, on: ctx.supply() >= 3 };
+  }
+}
+
 /** One device per part on the bench (the Uno itself is the Simulation). */
 export function createDevices(circuit: Circuit): Device[] {
   const out: Device[] = [];
@@ -163,7 +192,9 @@ export function createDevices(circuit: Circuit): Device[] {
       case "hcsr04":
         out.push(new Ultrasonic(p.id));
         break;
-      // "oled" comes with the screen drawing API (build step 4)
+      case "oled":
+        out.push(new Oled(p.id));
+        break;
     }
   }
   return out;

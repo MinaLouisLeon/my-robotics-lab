@@ -7,6 +7,83 @@
 
 import { Circuit, ref, splitRef, type PinRef } from "./circuit";
 import { getPart } from "./parts";
+import { glyph } from "./font5x7";
+
+export const OLED_W = 128;
+export const OLED_H = 64;
+
+/** A receiver for a finished picture: the OLED device. */
+export interface Screen {
+  /** Called by display(): the picture as 128 × 64 bytes, 1 = lit. */
+  show(pixels: Uint8Array): void;
+}
+
+/** The screen functions a sketch calls (a subset of Adafruit_SSD1306 / Adafruit_GFX). */
+export type ScreenApi = Pick<Gfx, "begin" | "clearDisplay" | "setTextSize" | "setTextColor" | "setCursor" | "drawPixel" | "fillRect" | "print" | "println" | "display">;
+
+/**
+ * Adafruit_SSD1306 + Adafruit_GFX as a sketch sees them: a 128 × 64 picture in the Uno's
+ * memory. Nothing reaches the screen until display() sends it over I²C (A4 SDA, A5 SCL).
+ */
+export class Gfx {
+  readonly buf = new Uint8Array(OLED_W * OLED_H);
+  private x = 0;
+  private y = 0;
+  private size = 1;
+  constructor(private send: (pixels: Uint8Array) => void) {}
+
+  /** Like the real library: true unless the Uno has no memory left for the picture. A missing screen still says true. */
+  begin(): boolean {
+    return true;
+  }
+  clearDisplay(): void {
+    this.buf.fill(0);
+  }
+  setTextSize(n: number): void {
+    this.size = Math.max(1, Math.trunc(n));
+  }
+  setTextColor(): void {}
+  setCursor(x: number, y: number): void {
+    this.x = Math.trunc(x);
+    this.y = Math.trunc(y);
+  }
+  drawPixel(x: number, y: number, on = 1): void {
+    if (x < 0 || y < 0 || x >= OLED_W || y >= OLED_H) return;
+    this.buf[y * OLED_W + x] = on ? 1 : 0;
+  }
+  fillRect(x: number, y: number, w: number, h: number, on = 1): void {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.drawPixel(x + i, y + j, on);
+  }
+  print(x: Printable): void {
+    for (const ch of formatPrint(x)) this.write(ch);
+  }
+  println(x: Printable = ""): void {
+    this.print(x);
+    this.write("\n");
+  }
+  /** One character, wrapping at the right edge like Adafruit_GFX (6 × 8 pixel cells). */
+  private write(ch: string): void {
+    const s = this.size;
+    if (ch === "\n") {
+      this.x = 0;
+      this.y += 8 * s;
+      return;
+    }
+    if (ch === "\r") return;
+    if (this.x + 6 * s > OLED_W) {
+      this.x = 0;
+      this.y += 8 * s;
+    }
+    const cols = glyph(ch);
+    for (let c = 0; c < 5; c++) {
+      for (let r = 0; r < 8; r++) if ((cols[c] >> r) & 1) this.fillRect(this.x + c * s, this.y + r * s, s, s);
+    }
+    this.x += 6 * s;
+  }
+  display(): void {
+    this.send(this.buf.slice());
+  }
+}
 
 export const HIGH = 1;
 export const LOW = 0;
@@ -86,6 +163,8 @@ export interface Arduino {
   map(x: number, inMin: number, inMax: number, outMin: number, outMax: number): number;
   constrain(x: number, low: number, high: number): number;
   f(x: number): Float;
+  /** An SSD1306 screen object (Adafruit_SSD1306 screen(128, 64, &Wire, -1)). */
+  screen: ScreenApi;
   Serial: {
     begin(baud: number): void;
     print(x: Printable): void;
@@ -135,6 +214,9 @@ export class Simulation {
   private phase: "setup" | "loop" = "setup";
   private wakeAt = 0;
   private unoId: string;
+  private serialChars = 0;
+  private lastPrint = -Infinity;
+  private gfx: Gfx;
 
   constructor(circuit: Circuit, devices: Device[] = []) {
     this.circuit = circuit;
@@ -142,6 +224,7 @@ export class Simulation {
     const uno = circuit.partList.find((p) => p.partId === "uno");
     if (!uno) throw new Error("There is no Uno on the bench");
     this.unoId = uno.id;
+    this.gfx = new Gfx((pixels) => this.sendToScreen(pixels));
     this.reset();
   }
 
@@ -155,7 +238,10 @@ export class Simulation {
     }
     this.time = 0;
     this.serialOut = "";
+    this.serialChars = 0;
+    this.lastPrint = -Infinity;
     this.serialOn = false;
+    this.gfx = new Gfx((pixels) => this.sendToScreen(pixels));
     this.step = null;
     this.phase = "setup";
     this.wakeAt = 0;
@@ -209,6 +295,42 @@ export class Simulation {
 
   get serial(): string {
     return this.serialOut;
+  }
+
+  /** How many characters have ever been printed (the kept text is trimmed; this is not). */
+  get serialCount(): number {
+    return this.serialChars;
+  }
+
+  /** The Uno's TX LED: lit for a moment after each print. */
+  get txLit(): boolean {
+    return this.time - this.lastPrint < 60;
+  }
+
+  /** True when an Uno pin is HIGH (the L LED follows D13 whatever is wired to it). */
+  unoHigh(pin: number | string): boolean {
+    const p = this.pins.get(pinName(pin));
+    if (!p || p.mode !== "OUTPUT") return false;
+    return p.pwm !== undefined ? p.pwm > 0.5 : p.level === HIGH;
+  }
+
+  private write(text: string): void {
+    this.serialOut += text;
+    this.serialChars += text.length;
+    this.lastPrint = this.time;
+    // keep the last few hundred lines: a sketch printing every 15 ms would fill memory
+    if (this.serialOut.length > 24_000) this.serialOut = this.serialOut.slice(this.serialOut.indexOf("\n", 4_000) + 1);
+  }
+
+  /** display(): the picture reaches every OLED whose SDA is on A4 and SCL on A5, and that has power. */
+  private sendToScreen(pixels: Uint8Array): void {
+    for (const p of this.circuit.partList) {
+      if (p.partId !== "oled") continue;
+      const sda = this.circuit.connected(ref(p.id, "SDA"), ref(this.unoId, "A4"));
+      const scl = this.circuit.connected(ref(p.id, "SCL"), ref(this.unoId, "A5"));
+      const screen = this.devices.get(p.id) as (Device & Partial<Screen>) | undefined;
+      if (sda && scl && this.ctx(p.id).supply() >= 3) screen?.show?.(pixels);
+    }
   }
 
   /** What a part shows right now (for the 3D bench and the tests). */
@@ -364,9 +486,12 @@ export class Simulation {
         const d = this.devices.get(inst);
         if (d?.pulse && level === HIGH) {
           const us = d.pulse(this.ctx(inst), pinId);
-          return us > 0 && us <= timeoutUs ? us : 0;
+          const got = us > 0 && us <= timeoutUs ? us : 0;
+          this.time += (got || timeoutUs) / 1000; // pulseIn waits for the echo (or the timeout)
+          return got;
         }
       }
+      this.time += timeoutUs / 1000;
       return 0;
     },
     servoWrite: (pin, angle) => {
@@ -386,15 +511,28 @@ export class Simulation {
     map: arduinoMap,
     constrain: (x, low, high) => Math.max(low, Math.min(high, x)),
     f: (x) => new Float(x),
+    // the Gfx is replaced on reset, so every call goes to the current one
+    screen: {
+      begin: () => this.gfx.begin(),
+      clearDisplay: () => this.gfx.clearDisplay(),
+      setTextSize: (n) => this.gfx.setTextSize(n),
+      setTextColor: () => this.gfx.setTextColor(),
+      setCursor: (x, y) => this.gfx.setCursor(x, y),
+      drawPixel: (x, y, on) => this.gfx.drawPixel(x, y, on),
+      fillRect: (x, y, w, h, on) => this.gfx.fillRect(x, y, w, h, on),
+      print: (x) => this.gfx.print(x),
+      println: (x) => this.gfx.println(x),
+      display: () => this.gfx.display(),
+    },
     Serial: {
       begin: () => {
         this.serialOn = true;
       },
       print: (x) => {
-        if (this.serialOn) this.serialOut += formatPrint(x);
+        if (this.serialOn) this.write(formatPrint(x));
       },
       println: (x) => {
-        if (this.serialOn) this.serialOut += (x === undefined ? "" : formatPrint(x)) + "\n";
+        if (this.serialOn) this.write((x === undefined ? "" : formatPrint(x)) + "\n");
       },
     },
   };

@@ -12,7 +12,8 @@ import Mat from "./scene/Mat";
 import Studio from "./scene/Studio";
 import UnoModel from "./scene/UnoModel";
 import BreadboardModel from "./scene/BreadboardModel";
-import PartModel, { type PartLook } from "./scene/PartModel";
+import PartModel, { type PartActions } from "./scene/PartModel";
+import { usePartLook, useUnoLook, type Runner } from "./runner";
 import Pin, { type PinLook } from "./scene/Pin";
 import Wires from "./scene/Wires";
 
@@ -83,6 +84,25 @@ function SelectionFrame({ w, d }: { w: number; d: number }) {
       ))}
     </group>
   );
+}
+
+/** A module showing what the running sketch makes it do; redraws only when its own look changes. */
+function LivePart({ runner, id, partId }: { runner: Runner; id: string; partId: string }) {
+  const look = usePartLook(runner, id);
+  const actions = useMemo<PartActions>(
+    () => ({
+      press: (down) => runner.press(id, down),
+      turn: (p) => runner.turn(id, p),
+      knob: () => runner.knobOf(id),
+    }),
+    [runner, id],
+  );
+  return <PartModel partId={partId} look={look} actions={actions} />;
+}
+
+function LiveUno({ runner, pins }: { runner: Runner; pins: React.ReactNode }) {
+  const uno = useUnoLook(runner);
+  return <UnoModel lit={uno.l} tx={uno.tx} pins={pins} />;
 }
 
 /** Keeps a part's footprint on the mat. */
@@ -183,13 +203,13 @@ function Placed({
 
 export default function BenchScene({
   store,
-  looks,
+  runner,
   onHover,
   wheelZoom,
   onPlainWheel,
 }: {
   store: BenchStore;
-  looks?: Record<string, PartLook>;
+  runner: Runner;
   onHover: (h: HoverInfo) => void;
   /** Zoom with the plain wheel (full screen); otherwise only Ctrl+wheel zooms. */
   wheelZoom: boolean;
@@ -249,12 +269,12 @@ export default function BenchScene({
       {snap.parts.map((p) => (
         <Placed key={p.id} id={p.id} partId={p.partId} at={p.at} selected={snap.selectedPart === p.id} store={store}>
           {p.partId === "uno" ? (
-            <UnoModel lit={looks?.uno?.brightness === 1} pins={unoPins.map((s) => pin(`${p.id}:${s.id}` as PinRef, s.pos))} />
+            <LiveUno runner={runner} pins={unoPins.map((s) => pin(`${p.id}:${s.id}` as PinRef, s.pos))} />
           ) : p.partId === "breadboard" ? (
             <BreadboardModel pins={holes.map((h) => pin(`${p.id}:${h.id}` as PinRef, h.pos, HOLE_HIT))} />
           ) : (
             <>
-              <PartModel partId={p.partId} look={looks?.[p.id] ?? {}} />
+              <LivePart runner={runner} id={p.id} partId={p.partId} />
               {partLocalPins(p.partId).map((s) => pin(`${p.id}:${s.id}` as PinRef, s.pos))}
             </>
           )}
