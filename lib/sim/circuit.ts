@@ -91,7 +91,9 @@ export class Circuit {
     const def = getPart(p.partId); // throws for an unknown part
     if (def.mount) {
       const host = p.on ? this.parts.get(p.on) : undefined;
-      if (!host || host.partId !== def.mount.board) throw new Error(`${def.name} must be pressed onto a "${def.mount.board}" (on: its id)`);
+      // the screen Uno is an Uno: on a free bench the shield goes on the course's Uno too
+      const fits = host && (host.partId === def.mount.board || (def.mount.board === "uno-screen" && host.partId === "uno"));
+      if (!host || !fits) throw new Error(`${def.name} must be pressed onto a "${def.mount.board}" (on: its id)`);
       if (this.shieldOn(host.id)) throw new Error(`${this.nameOf(host.id)} already has a shield on it`);
     }
     if (p.plug) {
@@ -109,6 +111,18 @@ export class Circuit {
     for (const p of this.parts.values()) if (p.plug?.board === id) this.parts.set(p.id, { ...p, plug: undefined });
     this.parts.delete(id);
     this.wireList = this.wireList.filter((w) => !w.a.startsWith(id + ":") && !w.b.startsWith(id + ":"));
+    this.netCache = null;
+  }
+
+  /**
+   * Parts whose inside joins are open: a power switch turned off. Its pins then stay apart (on, they are one net).
+   * Only the simulation turns switches (on its own copy); the bench's checks see every switch on.
+   */
+  private openParts = new Set<string>();
+  setOpen(id: string, open: boolean): void {
+    if (this.openParts.has(id) === open) return;
+    if (open) this.openParts.add(id);
+    else this.openParts.delete(id);
     this.netCache = null;
   }
 
@@ -338,6 +352,7 @@ export class Circuit {
       if (p.plug) for (const [leg, h] of Object.entries(p.plug.holes)) union(ref(p.id, leg), ref(p.plug.board, h));
     }
     for (const p of this.parts.values()) {
+      if (this.openParts.has(p.id)) continue;
       const groups = new Map<string, PinRef>();
       for (const pin of getPart(p.partId).pins) {
         if (!pin.internal) continue;

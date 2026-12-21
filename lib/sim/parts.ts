@@ -285,7 +285,13 @@ const extra: PartDef[] = [];
 let byId: Map<string, PartDef> | null = null;
 
 export function registerParts(parts: readonly PartDef[]): void {
-  for (const p of parts) if (!extra.some((x) => x.id === p.id) && !PARTS.some((x) => x.id === p.id)) extra.push(p);
+  for (const p of parts) {
+    if (PARTS.some((x) => x.id === p.id)) continue;
+    // a part registered again (the dev server reloading its file) replaces the old one
+    const i = extra.findIndex((x) => x.id === p.id);
+    if (i >= 0) extra[i] = p;
+    else extra.push(p);
+  }
   byId = null;
 }
 

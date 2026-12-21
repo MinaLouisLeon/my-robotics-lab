@@ -6,7 +6,7 @@ Add the **GY-521 gyro** (MPU-6050), which feels tilt and turning, so the robot k
 ## 🧰 Parts
 | Part | Where |
 |---|---|
-| GY-521 gyro | breadboard 2, its 8 legs in row A, columns 5–12 (flat, X arrow forward) |
+| GY-521 gyro | breadboard 2, its 8 legs in row J, columns 5–12 (INT in 5 … VCC in 12); the board lies flat over the bottom rails (X arrow forward) |
 
 ## 💡 New ideas
 | Idea | What it means |

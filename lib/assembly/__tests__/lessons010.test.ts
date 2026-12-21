@@ -12,7 +12,7 @@ describe("the 0.1.0 robot, lesson by lesson", () => {
     expect(new Set(ids).size).toBe(ids.length);
     const wires = ROBOT_010_WIRES.map(([a, b]) => [a, b].sort().join("|"));
     expect(new Set(wires).size).toBe(wires.length);
-    expect(ROBOT_010_WIRES).toHaveLength(76);
+    expect(ROBOT_010_WIRES).toHaveLength(78);
   });
 
   it("uses only parts already on the bench (a wire never reaches a part from a later lesson)", () => {

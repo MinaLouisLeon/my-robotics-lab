@@ -23,7 +23,7 @@ Nothing new: every part is on the bench. Look at it: this is the whole 0.1.0 rob
 ## ▶ Try it
 The bench doesn't run the final firmware: this lesson happens on the real robot.
 
-Switch the battery on. **Pass:** the screen shows the start, then the top bar (name, WiFi, body, battery %) and the eyes. If the screen's firmware is older, it shows "Updating the screen" for about 30 s first. Then go on with the robot checks in `end-to-end.md` §3: WiFi, the app, programs, motors and sensors.
+Turn the power switch on. **Pass:** the screen shows the start, then the top bar (name, WiFi, body, battery %) and the eyes. If the screen's firmware is older, it shows "Updating the screen" for about 30 s first. Then go on with the robot checks in `end-to-end.md` §3: WiFi, the app, programs, motors and sensors.
 
 ## 🔍 If it fails
 - **No screen:** run lesson 16 again (`link_screen_*`).

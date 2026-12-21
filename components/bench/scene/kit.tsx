@@ -30,7 +30,12 @@ export const steel = () => cached("steel", () => new THREE.MeshStandardMaterial(
 export const aluminium = () => cached("alu", () => new THREE.MeshStandardMaterial({ color: "#d8dcdf", metalness: 0.85, roughness: 0.4 }));
 export const blackPlastic = () => cached("blackP", () => new THREE.MeshStandardMaterial({ color: "#1c1e21", roughness: 0.62 }));
 export const epoxy = () => cached("epoxy", () => new THREE.MeshStandardMaterial({ color: "#16181b", roughness: 0.38 }));
-export const hole = () => cached("hole", () => new THREE.MeshBasicMaterial({ color: "#050607" }));
+/** Hole black: drawn over the surface it sits on (polygon offset), so it never flickers against it. */
+export const hole = () =>
+  cached("hole", () => new THREE.MeshBasicMaterial({ color: "#050607", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+/** A flat layer lying on a part's top face (a groove, a strip): drawn over that face, never flickering against it. */
+export const onTop = (color: string, rough = 0.5) =>
+  cached(`top${color}${rough}`, () => new THREE.MeshStandardMaterial({ color, roughness: rough, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 export const plastic = (color: string, rough = 0.5) =>
   cached(`p${color}${rough}`, () => new THREE.MeshStandardMaterial({ color, roughness: rough }));
 

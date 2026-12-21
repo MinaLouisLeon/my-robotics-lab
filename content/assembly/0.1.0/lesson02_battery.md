@@ -22,7 +22,7 @@ Let the Mega read the battery's voltage, with two resistors that bring 8.4 V dow
 ## ▶ Try it
 Press **Run**. Every second the Serial Monitor prints `Battery: 7.80 V  OK`.
 - Move the **Battery** slider: the reading follows. Below 6.4 V it says `(LOW: charge the pack)`.
-- Switch the battery off: `(no battery: switch off or divider not wired)`.
+- Turn the power switch off (the battery pack stays on): `(no battery: switch off or divider not wired)`.
 
 **Pass (real robot):** the printed voltage is within 0.15 V of a meter across VBAT and GND. If it is a little off, measure the Mega's 5V pin and put that value in `VREF_MV`.
 

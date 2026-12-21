@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { BB_SIZE, bbColumnX, bbLocalHoles, PITCH } from "@/lib/bench/layout";
 import { BB_COLUMNS } from "@/lib/sim/parts";
-import { boxGeo, hole, Instanced, plastic, RBox, Silkscreen, type SilkText, type V3 } from "./kit";
+import { boxGeo, hole, Instanced, onTop, plastic, RBox, Silkscreen, type SilkText, type V3 } from "./kit";
 
 const { w: W, d: D, h: H } = BB_SIZE;
 const RAIL_LINE = { top: [-2.4, -1.75], bottom: [1.75, 2.4] }; // [red, blue] for the top pair, [blue, red] below
@@ -50,7 +50,7 @@ export default function BreadboardModel({ pins }: { pins?: React.ReactNode }) {
       </mesh>
       {/* grooves that set the rails apart */}
       {[-1.6, 1.6].map((z) => (
-        <mesh key={z} position={[0, H + 0.001, z + (z < 0 ? -0.08 : 0.08)]} rotation={[-Math.PI / 2, 0, 0]} material={plastic("#e2ded3", 0.6)}>
+        <mesh key={z} position={[0, H + 0.001, z + (z < 0 ? -0.08 : 0.08)]} rotation={[-Math.PI / 2, 0, 0]} material={onTop("#e2ded3", 0.6)}>
           <planeGeometry args={[W - 0.3, 0.05]} />
         </mesh>
       ))}

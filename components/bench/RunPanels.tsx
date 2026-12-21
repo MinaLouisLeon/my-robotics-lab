@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { getPart } from "@/lib/sim/parts";
 import { usePartLook, useRunInfo, type Runner } from "./runner";
+import { SerialCard } from "./Consoles";
 
 /** The student's hands, as controls: the same inputs as on the bench, usable from the keyboard. */
 export function InputsPanel({ runner, parts, nameOf }: { runner: Runner; parts: { id: string; partId: string }[]; nameOf: (id: string) => string }) {
@@ -110,25 +110,17 @@ function DistanceInput({ runner, id, name }: { runner: Runner; id: string; name:
   );
 }
 
-/** What the sketch prints, like the Arduino IDE's Serial Monitor at 9600 baud. */
+/** What the sketch prints, like the Arduino IDE's Serial Monitor at 9600 baud: one entry per line, with its time. */
 export function SerialMonitor({ runner }: { runner: Runner }) {
   const info = useRunInfo(runner);
-  const box = useRef<HTMLPreElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight; // follow the newest line
-  }, [info.serial]);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-line px-5 py-2 text-xs text-muted">
-        <span>9600 baud</span>
-        <button type="button" onClick={() => runner.clearSerial()} className="rounded px-2 py-1 font-semibold text-ink hover:bg-paper-2">
+    <div className="flex h-full flex-col p-4">
+      <SerialCard lines={info.lines} nameOf={() => getPart("uno").name} empty={info.running ? "Waiting for the sketch to print…" : "Press Run to see what the board prints."} />
+      {info.lines.length > 0 && (
+        <button type="button" onClick={() => runner.clearSerial()} className="mt-2 self-end rounded px-2 py-1 text-xs font-semibold text-muted hover:bg-paper-2 hover:text-ink">
           Clear
         </button>
-      </div>
-      <pre ref={box} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-5 py-3 font-mono text-[12.5px] leading-relaxed">
-        {info.serial || (info.running ? "" : "Press Run to start the sketch. What it prints with Serial appears here.")}
-      </pre>
+      )}
     </div>
   );
 }

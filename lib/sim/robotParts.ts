@@ -112,7 +112,7 @@ const SWITCH: PartDef = {
   name: "Power switch",
   short: "Switch",
   group: "wiring",
-  summary: "Turns the battery on and off (≥ 3 A).",
+  summary: "Passes the battery's power on to the circuit, or cuts it (≥ 3 A). The battery itself stays as it is.",
   pins: [
     { id: "1", label: "1", kind: "passive", internal: "sw", hint: "From battery +." },
     { id: "2", label: "2", kind: "passive", internal: "sw", hint: "To the VBAT rail." },
@@ -126,13 +126,13 @@ const MINI560: PartDef = {
   group: "wiring",
   summary: "Makes 5 V (up to 5 A) from 5–20 V. The robot has two: one for the brain, one for the body.",
   pins: [
-    { id: "IN+", label: "IN+", kind: "vcc", accepts: [5, 20], hint: "From the VBAT rail. The input is the side with the EN pad." },
+    { id: "IN+", label: "IN+", kind: "vcc", accepts: [5, 20], hint: "From the VBAT rail: a wire soldered to the + pad on the EN side (the input)." },
     gnd("IN-"),
     { id: "OUT+", label: "OUT+", kind: "supply", volts: 5, hint: "5 V out. Measure it (4.9–5.2 V) before connecting anything." },
     gnd("OUT-"),
     { id: "EN", label: "EN", kind: "passive", hint: "Leave open: the converter is on." },
   ],
-  legs: { pattern: { "IN-": [0, 0], "IN+": [2, 0], "OUT-": [0, 7], "OUT+": [2, 7] } }, // input pins on row B, output pins on row I: across the channel
+  // no legs: its edge pads are not on the breadboard's 2.54 mm grid, so it lies on the mat with four soldered wires
 };
 
 const MX1508: PartDef = {
@@ -153,7 +153,12 @@ const MX1508: PartDef = {
     { id: "MB1", label: "MOTOR-B", kind: "drive" },
     { id: "MB2", label: "MOTOR-B", kind: "drive" },
   ],
-  legs: { pattern: { "+": [0, 0], "-": [1, 0], IN1: [2, 0], IN2: [3, 0], IN3: [4, 0], IN4: [5, 0] } }, // the motor outputs take the motor wires
+  // the real red board (kicad/part-dims.md): the motor pads in one column of 4, IN1–IN4 in a column of 4 15.5 mm away, so
+  // the module straddles the centre channel, motor pads in row C, inputs in row G. + and − are pads off the 2.54 mm
+  // grid: soldered wires, not legs
+  legs: {
+    pattern: { MA1: [0, 0], MA2: [1, 0], MB1: [2, 0], MB2: [3, 0], IN1: [0, 4], IN2: [1, 4], IN3: [2, 4], IN4: [3, 4] },
+  },
 };
 
 const TT_MOTOR: PartDef = {
@@ -310,7 +315,9 @@ const GY521: PartDef = {
     { id: "AD0", label: "AD0", kind: "in", hint: "To GND: address 0x68." },
     { id: "INT", label: "INT", kind: "out", hint: "Not used." },
   ],
-  legs: { pattern: { VCC: [0, 0], GND: [1, 0], SCL: [2, 0], SDA: [3, 0], XDA: [4, 0], XCL: [5, 0], AD0: [6, 0], INT: [7, 0] } },
+  // pins in one row along the board's 20 mm edge; read from the component side with the board beyond the pins, INT is
+  // on the left and VCC on the right
+  legs: { pattern: { INT: [0, 0], AD0: [1, 0], XCL: [2, 0], XDA: [3, 0], SDA: [4, 0], SCL: [5, 0], GND: [6, 0], VCC: [7, 0] } },
 };
 
 const BREADBOARD_830: PartDef = {

@@ -4,7 +4,7 @@
 // Parts with legs (lib/sim/robotParts.ts) that are plugged into a breadboard have no placement of their own:
 // their frame comes from the holes their legs are in.
 
-import type { Circuit, PartInstance, PinRef } from "../sim/circuit";
+import type { PartInstance } from "../sim/circuit";
 import { getPart, holeGridPos, legPins } from "../sim/parts";
 import { PART_BOARD_Y, PITCH, partLocalPins, toWorld, UNO_HEADERS, UNO_SIZE, type Placement, type Vec3 } from "./layout";
 
@@ -99,7 +99,7 @@ export interface LeadPlug {
 export const LEAD_PLUGS: Record<string, LeadPlug> = {
   esp32: { x: 0, z: 3.4, h: 0.45, pins: ["RX", "TX", "GND", "5V"] },
   battery: { x: 1.6, z: 3.1, h: 0.45, pins: ["+", "-"] },
-  motor: { x: -2.2, z: 2.4, h: 0.45, pins: ["1", "2"] },
+  motor: { x: -3.3, z: 3.0, h: 0.45, pins: ["1", "2"] },
   speaker: { x: 0, z: 2.6, h: 0.45, pins: ["+", "-"] },
 };
 
@@ -119,6 +119,7 @@ export const ROBOT_SIZES: Record<string, { w: number; d: number; h: number }> = 
   switch: { w: 2.2, d: 1.6, h: 1.6 },
   motor: { w: 7.0, d: 6.6, h: 6.6 },
   speaker: { w: 2.8, d: 2.8, h: 0.8 },
+  mini560: { w: 3.0, d: 1.8, h: 0.9 }, // MINI560 below
   line: { w: 6.4, d: 1.8, h: 1 },
   pir: { w: 3.3, d: 2.5, h: 2.2 },
   servo: { w: 3.2, d: 3.3, h: 2.7 },
@@ -133,16 +134,48 @@ export function robotLocalPins(partId: string): { id: string; pos: Vec3 }[] {
   if (partId === "servo" || partId === "hcsr04") return partLocalPins(partId);
   const plugAt = LEAD_PLUGS[partId];
   if (plugAt) return plugAt.pins.map((id, i) => ({ id, pos: [plugAt.x + (i - (plugAt.pins.length - 1) / 2) * PITCH, plugAt.h, plugAt.z] }));
+  if (partId === "mini560") return Object.entries(MINI560.pads).map(([id, [x, z]]) => ({ id, pos: [x, MINI560.top, z] as Vec3 }));
+  if (partId === "mx1508") return Object.entries(MX1508.pads).map(([id, [x, z]]) => ({ id, pos: [x, MX1508.y + MX1508.pcb, z] as Vec3 }));
   const up = UP_HEADERS[partId];
   if (up) return up.pins.map((id, i) => ({ id, pos: [(i - (up.pins.length - 1) / 2) * PITCH, up.top, up.z] }));
-  if (partId === "mx1508") return MX1508_PADS.map((id, i) => ({ id, pos: [(i - 1.5) * 0.5, MX1508_BODY.y + 0.75, MX1508_BODY.d - 0.1] }));
   return [];
 }
 
-/** The MX1508's motor outputs: a short pin on each pad, along the board's far edge (away from its legs). */
-export const MX1508_PADS = ["MA1", "MA2", "MB1", "MB2"];
-/** The MX1508 stands on its legs over the breadboard: its board lies `y` above the holes, reaching `d` towards row J. */
-export const MX1508_BODY = { w: 2.4, d: 2.1, y: 0.25 };
+// Real sizes from the robot project's kicad/part-dims.md (mm there, cm here).
+
+/**
+ * MINI560 5 V converter, 30 × 18 mm, lying on the mat. Its own frame: x along the 30 mm side, the output edge at −x and
+ * the input edge (EN pad, 2 capacitors) at +x; − pads towards −z, + pads towards +z. Each terminal is a pair of edge
+ * pads: the wire is soldered to the outer one.
+ */
+export const MINI560 = {
+  w: 3.0,
+  d: 1.8,
+  pcb: 0.12,
+  /** The board's top, lying on the mat on its solder blobs. */
+  top: 0.17,
+  pads: { "OUT-": [-1.3, -0.7], "OUT+": [-1.3, 0.7], "IN-": [1.3, -0.7], "IN+": [1.3, 0.7], EN: [0.55, -0.81] } as Record<string, [number, number]>,
+};
+
+/**
+ * MX1508 motor driver, 24.7 × 21 mm, standing on its two 4-pin columns over the breadboard. In its plug frame (centre
+ * between the 8 legs): the motor pads lie along row C (z −0.762), IN1–IN4 along row G (z +0.762), IN1 / MOTOR-A at
+ * the lowest column. The board reaches 4.4 columns past IN1 (−x) and 0.87 past IN4; + and − are pads near that end.
+ */
+export const MX1508 = {
+  x0: -1.499,
+  x1: 0.601,
+  z0: -1.122,
+  z1: 1.322,
+  /** The board's underside above the holes (the header's plastic). */
+  y: 0.25,
+  pcb: 0.16,
+  pads: { "-": [-1.019, 1.172], "+": [-1.279, 1.172] } as Record<string, [number, number]>,
+  hole: [-0.62, 0.36] as [number, number],
+};
+
+/** GY-521, 20 × 15.7 mm, in its plug frame: the pin row at z = 0, the board beyond it (+z), holes Ø3.2 15 mm apart. */
+export const GY521 = { w: 2.0, z0: -0.12, z1: 1.45, y: 0.25, pcb: 0.16, holes: [-0.75, 0.75], holeZ: 1.205 };
 
 // ---------- parts plugged into a breadboard ----------
 
@@ -221,36 +254,20 @@ export const ROBOT_010_HOME: Record<string, Placement> = {
   mega: { x: -10, z: 7.5, rot: 0 },
   uno: { x: 4, z: 7.5, rot: 0 },
   esp32: { x: 22.5, z: 7, rot: 0 },
-  "motor-fl": { x: -26, z: -12.5, rot: 0 },
-  "motor-rl": { x: -18, z: -12.5, rot: 0 },
-  "motor-fr": { x: -10, z: -12.5, rot: 0 },
-  "motor-rr": { x: -2, z: -12.5, rot: 0 },
+  "motor-fl": { x: -26, z: -13.5, rot: 0 },
+  "motor-rl": { x: -18, z: -13.5, rot: 0 },
+  "motor-fr": { x: -10, z: -13.5, rot: 0 },
+  "motor-rr": { x: -2, z: -13.5, rot: 0 },
   servo: { x: 5, z: -12.5, rot: 0 },
   hcsr04: { x: 10.5, z: -12.2, rot: 0 },
   line: { x: 17.5, z: -12.2, rot: 0 },
   pir: { x: 24.5, z: -12.2, rot: 0 },
   speaker: { x: 23.5, z: -2.5, rot: 0 },
+  "mini560-brain": { x: -12, z: -8, rot: 2 },
+  "mini560-body": { x: -6.5, z: -8, rot: 2 },
 };
 
 /** Footprint for selection outlines and for keeping parts on the mat. */
 export function robotFootprint(partId: string): { w: number; d: number; h: number } {
   return ROBOT_SIZES[partId] ?? { w: 2, d: 2, h: 1 };
-}
-
-/** Every wire-taking pin of the bench in world space: boards, breadboard holes, modules, plugged parts' pads. */
-export function robotPinSpots(circuit: Circuit, placementOf: (instance: string) => Placement): { ref: PinRef; pos: Vec3 }[] {
-  const out: { ref: PinRef; pos: Vec3 }[] = [];
-  for (const p of circuit.partList) {
-    let local = robotLocalPins(p.partId);
-    if (p.partId === "uno-screen") local = local.filter((l) => !circuit.coveredBy(`${p.id}:${l.id}`));
-    if (p.plug) {
-      const frame = plugFrame(p, placementOf(p.plug.board));
-      if (!frame) continue;
-      for (const l of local) out.push({ ref: `${p.id}:${l.id}`, pos: fromLocal(l.pos, frame.center, frame.theta) });
-      continue;
-    }
-    const at = placementOf(p.id);
-    for (const l of local) out.push({ ref: `${p.id}:${l.id}`, pos: toWorld(l.pos, at) });
-  }
-  return out;
 }

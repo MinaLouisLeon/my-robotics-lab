@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Circuit, type PinRef } from "../../sim/circuit";
 import { ROBOT_010_PARTS, ROBOT_010_WIRES } from "../../assembly/robot010";
-import { bb830LocalHoles, megaLocalSockets, plugFrame, robotFootprint, robotPinSpots, ROBOT_010_HOME, ROBOT_MAT } from "../robotLayout";
+import { bb830LocalHoles, megaLocalSockets, plugFrame, robotFootprint, ROBOT_010_HOME, ROBOT_MAT } from "../robotLayout";
+import { benchPinSpots } from "../pins";
 import type { Placement } from "../layout";
 
 const robot = () => {
@@ -13,7 +14,8 @@ const at = (id: string): Placement => ROBOT_010_HOME[id] ?? { x: 0, z: 0, rot: 0
 
 describe("robot bench layout", () => {
   it("every wire of the 0.1.0 robot has both ends on the bench", () => {
-    const spots = new Map(robotPinSpots(robot(), at).map((s) => [s.ref, s.pos]));
+    const c = robot();
+    const spots = new Map(benchPinSpots(c.partList, at, (r) => !!c.coveredBy(r)).map((s) => [s.ref, s.pos]));
     const missing = ROBOT_010_WIRES.flat().filter((r) => !spots.has(r as PinRef));
     expect(missing).toEqual([]);
   });
@@ -33,7 +35,7 @@ describe("robot bench layout", () => {
   it("a plugged part sits between its legs, legs on the board's top", () => {
     const gyro = ROBOT_010_PARTS.find((p) => p.id === "gyro")!;
     const f = plugFrame(gyro, at("bb2"))!;
-    const xs = ["VCC", "GND", "SCL", "SDA", "XDA", "XCL", "AD0", "INT"].map((l) => f.legs[l][0]);
+    const xs = ["INT", "AD0", "XCL", "XDA", "SDA", "SCL", "GND", "VCC"].map((l) => f.legs[l][0]);
     expect(xs).toEqual([...xs].sort((a, b) => a - b));
     for (const l of Object.values(f.legs)) expect(Math.abs(l[1])).toBeLessThan(1e-9);
   });

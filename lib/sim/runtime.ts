@@ -357,7 +357,8 @@ export class Simulation {
   private resistorCache: Map<PinRef, [PinRef, number][]> | null = null;
 
   constructor(circuit: Circuit, devices: Device[] = [], options: SimulationOptions = {}) {
-    this.circuit = circuit;
+    // its own copy: turning a switch here must not change the bench's circuit (its checks see switches on)
+    this.circuit = Circuit.fromJSON(circuit.toJSON());
     for (const d of devices) this.devices.set(d.id, d);
     const boards = options.boards ?? [UNO_PROFILE];
     for (const p of circuit.partList) {
@@ -586,6 +587,11 @@ export class Simulation {
     const d = this.devices.get(id);
     if (!d) throw new Error(`No device "${id}"`);
     return d as T;
+  }
+
+  /** A power switch on (its two pins joined) or off (apart). */
+  setSwitch(id: string, on: boolean): void {
+    this.circuit.setOpen(id, !on);
   }
 
   hasDevice(id: string): boolean {

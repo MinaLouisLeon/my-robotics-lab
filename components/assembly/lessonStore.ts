@@ -24,6 +24,10 @@ export interface LessonSnapshot {
   notice: string | null;
   /** Every plug and wire step done and no wiring error: Run may start. */
   ready: boolean;
+  /** Counts "Start over"s: the bench puts every moved part back when it changes. */
+  resets: number;
+  /** Counts "Show me"s: the camera glides to the hint each time. */
+  hintN: number;
 }
 
 export class LessonStore {
@@ -31,6 +35,8 @@ export class LessonStore {
   private pending: PinRef | null = null;
   private hint: PinRef[] = [];
   private notice: string | null = null;
+  private resets = 0;
+  private hintN = 0;
   private snap: LessonSnapshot;
   private listeners = new Set<() => void>();
   /** Called when the circuit changes (the runner stops and takes the new one). */
@@ -77,6 +83,8 @@ export class LessonStore {
       removable: new Set(this.work.wires.map(([a, b]) => wireKey(a, b))),
       notice: this.notice,
       ready: done.every((d, i) => d || steps[i].kind === "run") && !errors,
+      resets: this.resets,
+      hintN: this.hintN,
     };
   }
 
@@ -128,6 +136,23 @@ export class LessonStore {
     this.update(true);
   }
 
+  /** Moves one end of a wire the student added (from → to). Says why not, and keeps the wire, when it can't. */
+  moveWireEnd(a: PinRef, b: PinRef, from: PinRef, to: PinRef) {
+    const key = wireKey(a, b);
+    if (fixedWires(this.lessons, this.n).has(key) || to === from) return;
+    const keep = from === a ? b : a;
+    const without = { ...this.work, wires: this.work.wires.filter(([x, y]) => wireKey(x, y) !== key) };
+    const why = lessonCircuit(this.lessons, this.n, without).whyNot(keep, to);
+    if (why) {
+      this.notice = why;
+      this.update(false);
+      return;
+    }
+    this.work = { ...without, wires: [...without.wires, [keep, to]] };
+    this.notice = null;
+    this.update(true);
+  }
+
   plug(id: string) {
     if (this.work.plugged.includes(id)) return;
     this.work = { ...this.work, plugged: [...this.work.plugged, id] };
@@ -142,6 +167,7 @@ export class LessonStore {
       const first = Object.values(step.part.plug.holes)[0];
       this.hint = [`${step.part.plug.board}:${first}` as PinRef];
     } else this.hint = [];
+    this.hintN++;
     this.update(false);
   }
 
@@ -178,6 +204,7 @@ export class LessonStore {
     this.pending = null;
     this.hint = [];
     this.notice = null;
+    this.resets++;
     this.update(true);
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-// Free build: the parts tray (bottom drawer) and the Build tab (pick a lesson sketch to run
+// Free build: the parts tray (rows of the left parts panel) and the Build tab (pick a lesson sketch to run
 // on your own circuit). The bench state itself is in BenchStore.
 
 import { useState } from "react";
@@ -8,8 +8,56 @@ import type { Circuit, PinRef } from "@/lib/sim/circuit";
 import { getPart } from "@/lib/sim/parts";
 import type { LessonInfo } from "@/lib/course/lessons";
 import { LESSON_WIRING, wiringProgress } from "@/lib/course/wiring";
-import { maxOf, TRAY_PARTS } from "@/lib/bench/free";
+import { FREE_BOARDS, maxOf, TRAY_PARTS } from "@/lib/bench/free";
+import { LESSON_SKETCH } from "@/lib/assembly/robotSim";
 import type { BenchStore } from "./benchStore";
+import { PartsList, type PartsListItem } from "./ui";
+
+/** What each board on a free bench runs: board instance → "lesson:<id>" (only the Uno has sketches for now). */
+export type FreeRuns = Record<string, string>;
+
+/** The boards on the bench, in tray order. */
+export function freeBoards(circuit: Circuit): { id: string; partId: string }[] {
+  return circuit.partList.filter((p) => FREE_BOARDS.includes(p.partId)).sort((a, b) => FREE_BOARDS.indexOf(a.partId) - FREE_BOARDS.indexOf(b.partId));
+}
+
+/** Does a tray item match the search? Every word must appear in the part's name or summary (case ignored). */
+export function matchesSearch(item: { name: string; summary: string }, query: string): boolean {
+  const text = `${item.name} ${item.summary}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => text.includes(w));
+}
+
+/** The free-build tray with a search box on top. */
+export function TraySearch({ items }: { items: PartsListItem[] }) {
+  const [query, setQuery] = useState("");
+  const shown = items.filter((it) => matchesSearch(it, query));
+  return (
+    <>
+      <div className="sticky top-0 z-10 border-b border-line bg-paper px-5 py-2.5">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search parts"
+          aria-label="Search parts"
+          className="h-9 w-full rounded-md border border-line bg-paper px-2.5 text-sm"
+        />
+      </div>
+      <PartsList items={shown} empty={{ title: "No parts match", text: "Try another word, such as LED, motor or sensor." }} />
+    </>
+  );
+}
+
+/** The course lesson a free bench's Uno runs, if it runs one. */
+export function unoLesson(circuit: Circuit, runs: FreeRuns): string | null {
+  const uno = circuit.partList.find((p) => p.partId === "uno");
+  const v = uno ? runs[uno.id] : undefined;
+  return v?.startsWith(LESSON_SKETCH) ? v.slice(LESSON_SKETCH.length) : null;
+}
 
 /** "Uno D13", "5 mm LED module SIG": for the sketch's wiring list (its parts may not be on the bench yet). */
 function pinText(r: PinRef): string {
@@ -17,58 +65,42 @@ function pinText(r: PinRef): string {
   return inst === "uno" ? `Uno ${pin}` : `${getPart(inst).name} ${pin}`;
 }
 
-export function PartsTray({ parts, store }: { parts: { id: string; partId: string }[]; store: BenchStore }) {
+/** Free build's tray, as rows of the parts panel: each part, how many are on the bench, and + Add. */
+export function trayItems(parts: { id: string; partId: string }[], store: BenchStore): PartsListItem[] {
   const count = (partId: string) => parts.filter((p) => p.partId === partId).length;
-  return (
-    <div className="border-t border-line bg-paper-2 px-4 py-2">
-      <div className="flex gap-px overflow-x-auto rounded-md border border-line bg-line" role="list" aria-label="Parts tray">
-        <div role="listitem" className="min-w-44 flex-1 bg-paper px-3 py-2">
-          <p className="text-sm font-semibold">Arduino Uno R3</p>
-          <p className="text-xs text-muted">Always on the bench</p>
-        </div>
-        {TRAY_PARTS.map((partId) => {
-          const def = getPart(partId);
-          const n = count(partId);
-          const full = n >= maxOf(partId);
-          return (
-            <div key={partId} role="listitem" className="flex min-w-48 flex-1 items-start justify-between gap-2 bg-paper px-3 py-2">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">{def.name}</p>
-                <p className="text-xs text-muted">{n === 0 ? "None on the bench" : `${n} on the bench`}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => store.addPart(partId)}
-                disabled={full}
-                aria-label={`Add a ${def.name}`}
-                title={full ? (maxOf(partId) === 1 ? "There is already one on the bench" : "That is the most this bench takes") : `Add a ${def.name}`}
-                className="h-8 shrink-0 whitespace-nowrap rounded-md bg-jumper px-2.5 text-sm font-bold text-ink hover:bg-jumper-dark disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                + Add
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+  return TRAY_PARTS.map((partId) => {
+    const def = getPart(partId);
+    const n = count(partId);
+    const full = n >= maxOf(partId);
+    return {
+      key: partId,
+      name: def.name,
+      summary: def.summary,
+      note: n === 0 ? "None on the bench" : `${n} on the bench`,
+      onAdd: () => store.addPart(partId),
+      addDisabled: full,
+      addTitle: full ? (maxOf(partId) === 1 ? "There is already one on the bench" : "That is the most this bench takes") : `Add a ${def.name}`,
+    };
+  });
 }
 
 export function FreePanel({
   lessons,
-  sketch,
-  onSketch,
+  runs,
+  onRuns,
   circuit,
   store,
 }: {
   lessons: LessonInfo[];
-  sketch: string;
-  onSketch: (id: string) => void;
+  runs: FreeRuns;
+  onRuns: (runs: FreeRuns) => void;
   circuit: Circuit;
   store: BenchStore;
 }) {
   const [sure, setSure] = useState(false);
-  const chosen = lessons.find((l) => l.id === sketch);
+  const boards = freeBoards(circuit);
+  const lessonId = unoLesson(circuit, runs);
+  const chosen = lessons.find((l) => l.id === lessonId);
   const progress = chosen ? wiringProgress(circuit, chosen.id) : null;
   const onBench = new Set(circuit.partList.map((p) => p.id));
   const needs = chosen ? [...new Set((LESSON_WIRING[chosen.id] ?? []).map((c) => c.b.split(":")[0]))] : [];
@@ -78,29 +110,47 @@ export function FreePanel({
   return (
     <div className="space-y-5 px-5 py-4 text-sm">
       <p>
-        Take parts from the tray under the bench, put them where you like, and wire them up. The bench checks your wiring as you go: problems
-        show up below.
+        Take parts from the Parts panel on the left, put them where you like, and wire them up. The bench checks your wiring as you go: problems show
+        up below.
       </p>
 
       <section>
-        <label className="block">
-          <span className="font-semibold">Run a sketch on it</span>
-          <select
-            className="mt-1.5 h-9 w-full rounded-md border border-line bg-paper px-2"
-            value={sketch}
-            onChange={(e) => onSketch(e.target.value)}
-          >
-            <option value="">Choose a lesson’s sketch…</option>
-            {lessons.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.number}. {l.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <h3 className="font-semibold">Run sketches on it</h3>
+        {boards.length === 0 ? (
+          <p className="mt-1.5 text-muted">Add a board (Uno, Mega or ESP32) from the Parts panel to run a sketch.</p>
+        ) : (
+          <div className="mt-1.5 space-y-2">
+            {boards.map((b) =>
+              b.partId !== "uno" ? (
+                <p key={b.id} className="block">
+                  <span className="text-xs text-muted">{circuit.nameOf(b.id)}</span>
+                  <span className="mt-0.5 block text-xs text-muted">No sketches for this board yet: it stays off.</span>
+                </p>
+              ) : (
+                <label key={b.id} className="block">
+                  <span className="text-xs text-muted">{circuit.nameOf(b.id)}</span>
+                  <select
+                    className="mt-0.5 h-9 w-full rounded-md border border-line bg-paper px-2"
+                    value={runs[b.id] ?? ""}
+                    onChange={(e) => onRuns({ ...runs, [b.id]: e.target.value })}
+                  >
+                    <option value="">Nothing: it stays off</option>
+                    <optgroup label="Uno lessons">
+                      {lessons.map((l) => (
+                        <option key={l.id} value={LESSON_SKETCH + l.id}>
+                          {l.number}. {l.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </label>
+              ),
+            )}
+          </div>
+        )}
         <p className="mt-1.5 text-xs text-muted">
-          A sketch only knows the pins it was written for. It drives the first part of each kind, the one without a number; give the same Uno pin
-          to more parts through the breadboard and they all follow it.
+          A sketch only knows the pins it was written for: it drives the first part of each kind, the one without a number. The Uno runs as if on USB;
+          motors and servos still need the battery.
         </p>
 
         {chosen && progress && (
@@ -141,7 +191,9 @@ export function FreePanel({
                   ))}
                 </ul>
                 <p className={progress.complete ? "font-semibold text-ok" : "text-muted"}>
-                  {progress.complete ? "Ready: press ▶ Run." : `${progress.missing.length} still to wire. 5V and GND can come from the breadboard rails.`}
+                  {progress.complete
+                    ? "Ready: press ▶ Run."
+                    : `${progress.missing.length} still to wire. 5V and GND can come from the breadboard rails.`}
                 </p>
               </>
             )}
@@ -163,12 +215,20 @@ export function FreePanel({
             >
               Yes, clear it
             </button>
-            <button type="button" onClick={() => setSure(false)} className="h-8 rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2">
+            <button
+              type="button"
+              onClick={() => setSure(false)}
+              className="h-8 rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2"
+            >
               Keep it
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => setSure(true)} className="h-8 rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2">
+          <button
+            type="button"
+            onClick={() => setSure(true)}
+            className="h-8 rounded-md border border-line px-3 text-sm font-semibold hover:bg-paper-2"
+          >
             Clear the bench
           </button>
         )}

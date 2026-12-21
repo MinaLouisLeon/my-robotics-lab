@@ -1,15 +1,17 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { Circuit, type Issue, type PinRef } from "@/lib/sim/circuit";
-import { getPin } from "@/lib/sim/parts";
+import { Circuit, type Issue, type PartInstance, type PinRef } from "@/lib/sim/circuit";
+import { getPart, getPin } from "@/lib/sim/parts";
+import "@/lib/sim/robotParts";
 import { benchFor, lessonParts, planWires, wireConnection, wireItForMe, wiringProgress, type Connection, type WiringProgress } from "@/lib/course/wiring";
-import { HOME, pinPosition, type Placement, type Vec3, type WireRole } from "@/lib/bench/layout";
-import { FREE, findSpot, maxOf, nextInstanceId } from "@/lib/bench/free";
+import { HOME, MAT, pinPosition, type Placement, type Vec3, type WireRole } from "@/lib/bench/layout";
+import { FREE, findSpot, freeMat, maxOf, nextInstanceId, snapPlug, snapsIn } from "@/lib/bench/free";
 
 /** A free build, as kept in the browser between visits. */
 interface SavedBuild {
-  parts: { id: string; partId: string }[];
+  /** With `plug` (legs in breadboard holes) and `on` (a shield on its board). */
+  parts: PartInstance[];
   wires: { a: PinRef; b: PinRef }[];
   placements: Record<string, Placement>;
 }
@@ -25,7 +27,7 @@ function loadBuild(): SavedBuild {
     if (raw) {
       const b = JSON.parse(raw) as SavedBuild;
       Circuit.fromJSON(b); // throws if it no longer makes sense (a part that was renamed…)
-      if (b.parts.some((p) => p.partId === "uno")) return b;
+      return b; // the Uno can be taken off now: any bench that still makes sense comes back
     }
   } catch {
     // a broken save: start again
@@ -37,13 +39,19 @@ function loadBuild(): SavedBuild {
 export interface BenchSnapshot {
   lesson: string;
   circuit: Circuit;
-  parts: { id: string; partId: string; at: Placement }[];
+  parts: { id: string; partId: string; at: Placement; plug?: PartInstance["plug"]; on?: string }[];
+  /** The mat: free build grows it when a robot part comes on the bench. */
+  mat: { w: number; d: number; center: Vec3 };
   wires: { id: string; a: PinRef; b: PinRef; role: WireRole; index: number }[];
   issues: Issue[];
   progress: WiringProgress;
   /** The pin waiting for its second end, if any. */
   pending: PinRef | null;
   selectedWire: string | null;
+  /** The wire's end that was clicked (on a pin or a hole) to pick the wire: "Move this end" moves it. */
+  selectedEnd: PinRef | null;
+  /** The wire end being moved: the next pin or hole clicked takes it. */
+  moving: PinRef | null;
   selectedPart: string | null;
   /** A short message for the student, e.g. why a wire was not added. */
   notice: string | null;
@@ -67,6 +75,8 @@ export class BenchStore {
   private placements = new Map<string, Placement>();
   private pending: PinRef | null = null;
   private selectedWire: string | null = null;
+  private selectedEnd: PinRef | null = null;
+  private moving: { wire: string; keep: PinRef; from: PinRef } | null = null;
   private selectedPart: string | null = null;
   private notice: string | null = null;
   private topView = false;
@@ -76,6 +86,8 @@ export class BenchStore {
   private hintCount = 0;
   /** When the last drag ended: the click the browser sends right after must not deselect the part. */
   private dragEndedAt = -Infinity;
+  /** The part being dragged (free build: a part with legs is dropped into the breadboard under it). */
+  private dragging: string | null = null;
   /** While in free build: the lesson bench to go back to. While in a lesson: the free build, once there has been one. */
   private parked: { circuit: Circuit; placements: Map<string, Placement> } | null = null;
   private freeBuild: SavedBuild | null = null;
@@ -120,9 +132,12 @@ export class BenchStore {
       ...this.derived,
       lesson: this.lesson,
       circuit: this.circuit,
-      parts: this.circuit.partList.map((p) => ({ id: p.id, partId: p.partId, at: this.placementOf(p.id) })),
+      parts: this.circuit.partList.map((p) => ({ id: p.id, partId: p.partId, at: this.placementOf(p.id), plug: p.plug, on: p.on })),
+      mat: this.lesson === FREE ? freeMat(this.circuit.partList) : MAT,
       pending: this.pending,
       selectedWire: this.selectedWire,
+      selectedEnd: this.selectedEnd,
+      moving: this.moving?.from ?? null,
       selectedPart: this.selectedPart,
       notice: this.notice,
       topView: this.topView,
@@ -158,6 +173,8 @@ export class BenchStore {
 
   private clearPicks() {
     this.pending = null;
+    this.selectedEnd = null;
+    this.moving = null;
     this.selectedWire = null;
     this.selectedPart = null;
     this.notice = null;
@@ -206,11 +223,29 @@ export class BenchStore {
       return;
     }
     const id = nextInstanceId(parts, partId);
-    const at = partId === "breadboard" && !this.overlapsHome("breadboard") ? HOME.breadboard : findSpot(partId, this.snap.parts);
+    if (getPart(partId).mount) {
+      // a shield goes on its board (the screen on a Uno)
+      // the screen shield's board is the robot's screen Uno: on a free bench, the Uno
+      const fits = (boardPartId: string) => boardPartId === getPart(partId).mount!.board || (boardPartId === "uno" && getPart(partId).mount!.board === "uno-screen");
+      const board = parts.find((p) => fits(p.partId) && !parts.some((s) => s.on === p.id));
+      if (!board) {
+        this.notice = `The ${getPart(partId).name} goes on an Arduino Uno with nothing on it: add one first.`;
+        this.changed();
+        return;
+      }
+      this.circuit = Circuit.fromJSON({ parts: [...parts, { id, partId, on: board.id }], wires: this.circuit.wires });
+      this.notice = `${getPart(partId).name} pressed onto the ${this.circuit.nameOf(board.id)}.`;
+      this.circuitChanged();
+      return;
+    }
+    const mat = freeMat([...parts, { id, partId }]);
+    const taken = this.snap.parts.filter((p) => !p.plug && !p.on);
+    const at = partId === "breadboard" && !this.overlapsHome("breadboard") ? HOME.breadboard : findSpot(partId, taken, mat);
     // a new circuit object, so the runner and the 3D scene see a new bench
     this.circuit = Circuit.fromJSON({ parts: [...parts, { id, partId }], wires: this.circuit.wires });
     this.placements.set(id, at);
     this.selectedPart = id;
+    if (snapsIn(partId)) this.notice = `Drag the ${getPart(partId).name} onto an 830-hole breadboard: its legs go into the nearest free holes.`;
     this.circuitChanged();
   }
 
@@ -219,10 +254,15 @@ export class BenchStore {
     return this.snap.parts.some((p) => Math.hypot(p.at.x - home.x, p.at.z - home.z) < 6);
   }
 
-  /** Free build: take a part off the bench, with its wires. The Uno stays. */
+  /** Free build: take a part off the bench, with its wires (and the shield on it). Parts plugged into it are unplugged, lying beside. */
   removePart(id: string) {
-    if (!this.isFree || id === "uno") return;
+    if (!this.isFree) return;
     const c = Circuit.fromJSON(this.circuit.toJSON());
+    const unplugged = c.partList.filter((p) => p.plug?.board === id);
+    for (const p of unplugged) {
+      const host = this.placementOf(id);
+      this.placements.set(p.id, { x: host.x, z: host.z + 4, rot: 0 });
+    }
     c.removePart(id);
     this.circuit = c;
     this.placements.delete(id);
@@ -250,11 +290,19 @@ export class BenchStore {
   clickPin(r: PinRef) {
     if (this.justDragged()) return; // the click that ends a drag over a hole is not a pin click
     this.selectedWire = null;
+    this.selectedEnd = null;
     this.selectedPart = null;
     this.notice = null;
+    if (this.moving) {
+      this.moveEndTo(r);
+      return;
+    }
     if (this.pending === null) {
-      if (this.circuit.wireAt(r)) {
-        this.notice = `${this.circuit.describe(r)} already has a wire. Click the wire to remove it, or share the pin through the breadboard.`;
+      const w = this.circuit.wireAt(r);
+      if (w) {
+        // a pin or hole with a wire in it: pick that wire, by this end
+        this.selectedWire = w.id;
+        this.selectedEnd = r;
       } else this.pending = r;
       this.changed();
     } else if (this.pending === r) {
@@ -302,12 +350,32 @@ export class BenchStore {
   /** A drag just finished (the part stays selected). */
   endDrag() {
     this.dragEndedAt = performance.now();
+    const id = this.dragging;
+    this.dragging = null;
+    const inst = id ? this.circuit.partList.find((p) => p.id === id) : undefined;
+    if (!this.isFree || !inst || inst.plug || !snapsIn(inst.partId)) return;
+    const parts = this.circuit.partList;
+    const wires = this.circuit.wires.map((w) => [w.a, w.b] as [PinRef, PinRef]);
+    const plug = snapPlug(inst, this.placementOf(inst.id), parts, wires, this.placementOf);
+    const name = getPart(inst.partId).name;
+    if (!plug) {
+      const overBoard = parts.some((b) => b.partId === "breadboard830" && Math.hypot(this.placementOf(b.id).x - this.placementOf(inst.id).x, this.placementOf(b.id).z - this.placementOf(inst.id).z) < 9);
+      this.notice = overBoard ? `No room for the ${name} there: it would sit on another part or share a hole. Try another spot.` : null;
+      this.changed();
+      return;
+    }
+    this.circuit = Circuit.fromJSON({ parts: parts.map((p) => (p.id === inst.id ? { ...p, plug } : p)), wires: this.circuit.wires });
+    this.placements.delete(inst.id);
+    this.notice = `${name} plugged in at ${Object.values(plug.holes).join(", ")}.`;
+    this.circuitChanged();
   }
 
   cancel() {
     if (this.justDragged()) return;
-    if (this.pending === null && this.selectedWire === null && this.selectedPart === null && this.notice === null) return;
+    if (this.pending === null && this.selectedWire === null && this.selectedPart === null && this.notice === null && this.moving === null) return;
     this.pending = null;
+    this.selectedEnd = null;
+    this.moving = null;
     this.selectedWire = null;
     this.selectedPart = null;
     this.notice = null;
@@ -316,6 +384,8 @@ export class BenchStore {
 
   selectWire(id: string | null) {
     this.pending = null;
+    this.selectedEnd = null;
+    this.moving = null;
     this.selectedPart = null;
     this.notice = null;
     this.selectedWire = id;
@@ -324,6 +394,8 @@ export class BenchStore {
 
   selectPart(id: string | null) {
     this.pending = null;
+    this.selectedEnd = null;
+    this.moving = null;
     this.selectedWire = null;
     this.notice = null;
     this.selectedPart = id;
@@ -377,6 +449,15 @@ export class BenchStore {
 
   /** Drag a part: its wires follow. */
   movePart(id: string, x: number, z: number) {
+    this.dragging = id;
+    const inst = this.circuit.partList.find((q) => q.id === id);
+    if (inst?.plug && this.isFree) {
+      // pulled out of the breadboard: it lies on the mat until it is dropped again
+      this.circuit = Circuit.fromJSON({ parts: this.circuit.partList.map((q) => (q.id === id ? { id: q.id, partId: q.partId } : q)), wires: this.circuit.wires });
+      this.placements.set(id, { x, z, rot: 0 });
+      this.circuitChanged();
+      return;
+    }
     const p = this.placementOf(id);
     this.placements.set(id, { ...p, x, z });
     this.changed();
@@ -393,16 +474,53 @@ export class BenchStore {
     this.placements = new Map();
     if (this.isFree) {
       // extra parts have no standard place: lay them out again, one by one
-      const taken: { partId: string; at: Placement }[] = [{ partId: "uno", at: HOME.uno }];
-      const parts = this.circuit.partList.filter((p) => p.id !== "uno");
-      parts.sort((a, b) => (a.partId === "breadboard" ? -1 : b.partId === "breadboard" ? 1 : 0));
+      const all = this.circuit.partList;
+      const mat = freeMat(all);
+      const hasUno = all.some((p) => p.id === "uno");
+      const taken: { partId: string; at: Placement }[] = hasUno ? [{ partId: "uno", at: HOME.uno }] : [];
+      const parts = all.filter((p) => p.id !== "uno" && !p.plug && !p.on);
+      const first = (q: { partId: string }) => (q.partId.startsWith("breadboard") ? 0 : ["mega", "esp32"].includes(q.partId) ? 1 : 2);
+      parts.sort((a, b) => first(a) - first(b));
       for (const p of parts) {
-        const at = p.id === "breadboard" ? HOME.breadboard : findSpot(p.partId, taken);
+        const at = p.id === "breadboard" && hasUno ? HOME.breadboard : findSpot(p.partId, taken, mat);
         this.placements.set(p.id, at);
         taken.push({ partId: p.partId, at });
       }
     }
     this.changed();
+  }
+
+  /** "Move this end": the picked end lifts; the next pin or hole clicked takes it. */
+  moveSelectedEnd() {
+    const w = this.circuit.wires.find((x) => x.id === this.selectedWire);
+    const from = this.selectedEnd;
+    if (!w || !from) return;
+    this.moving = { wire: w.id, keep: from === w.a ? w.b : w.a, from };
+    this.selectedWire = null;
+    this.selectedEnd = null;
+    this.pending = null;
+    this.notice = `Moving the end at ${this.circuit.describe(from)}: click its new pin or hole (Esc cancels).`;
+    this.changed();
+  }
+
+  private moveEndTo(r: PinRef) {
+    const m = this.moving!;
+    this.moving = null;
+    const w = this.circuit.wires.find((x) => x.id === m.wire);
+    if (!w || r === m.from) {
+      this.changed();
+      return;
+    }
+    this.circuit.disconnect(w.id);
+    const why = this.circuit.whyNot(m.keep, r);
+    if (why) {
+      this.circuit.connect(w.a, w.b); // put it back as it was
+      this.notice = why;
+    } else {
+      this.circuit.connect(m.keep, r);
+      this.notice = `Wire moved: ${this.circuit.describe(m.keep)} → ${this.circuit.describe(r)}.`;
+    }
+    this.circuitChanged();
   }
 
   removeSelectedWire() {

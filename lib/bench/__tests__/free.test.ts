@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { findSpot, instanceNumber, nextInstanceId, TRAY_PARTS } from "../free";
-import { footprint, HOME, type Placement } from "../layout";
+import { findSpot, freeMat, instanceNumber, maxOf, nextInstanceId, snapPlug, TRAY_PARTS } from "../free";
+import { HOME, MAT, type Placement } from "../layout";
+import { footprintOf } from "../pins";
+import { ROBOT_MAT } from "../robotLayout";
+import type { PartInstance } from "../../sim/circuit";
 import { Circuit } from "../../sim/circuit";
 import { createDevices, type LedState } from "../../sim/devices";
 import { Simulation } from "../../sim/runtime";
@@ -8,7 +11,7 @@ import { behaviourFor } from "../../course/behaviours";
 import { wiringProgress } from "../../course/wiring";
 
 function rect(partId: string, p: Placement) {
-  const f = footprint(partId);
+  const f = footprintOf(partId);
   const [w, d] = p.rot % 2 === 0 ? [f.w, f.d] : [f.d, f.w];
   return [p.x - w / 2, p.z - d / 2, p.x + w / 2, p.z + d / 2];
 }
@@ -41,8 +44,8 @@ describe("free build", () => {
       { partId: "uno", at: HOME.uno },
       { partId: "breadboard", at: HOME.breadboard },
     ];
-    for (const partId of [...TRAY_PARTS.filter((p) => p !== "breadboard"), "led", "led", "servo", "hcsr04"]) {
-      const at = findSpot(partId, taken);
+    for (const partId of [...TRAY_PARTS.filter((p) => p !== "breadboard" && p !== "uno"), "led", "led", "servo", "hcsr04"]) {
+      const at = findSpot(partId, taken, ROBOT_MAT);
       const r = rect(partId, at);
       for (const t of taken) {
         const o = rect(t.partId, t.at);
@@ -96,5 +99,37 @@ describe("free build", () => {
     ]);
     c.connect("uno:D13", "led-2:SIG");
     expect(wiringProgress(c, "lesson01_blink").complete).toBe(false);
+  });
+
+  it("offers every board and part, one of each board", () => {
+    for (const id of ["uno", "mega", "esp32", "breadboard830", "tft", "mx1508", "motor", "gyro", "led"]) expect(TRAY_PARTS).toContain(id);
+    expect(TRAY_PARTS).not.toContain("uno-screen");
+    expect(new Set(TRAY_PARTS).size).toBe(TRAY_PARTS.length);
+    expect(maxOf("mega")).toBe(1);
+    expect(maxOf("breadboard830")).toBe(4);
+  });
+
+  it("the mat grows when a robot part comes on the bench", () => {
+    expect(freeMat([{ partId: "uno" }, { partId: "led" }])).toBe(MAT);
+    expect(freeMat([{ partId: "uno" }, { partId: "mega" }])).toBe(ROBOT_MAT);
+  });
+
+  it("a dropped part snaps its legs into the free holes nearest the drop, never on another part", () => {
+    const at: Record<string, Placement> = { bb: { x: 0, z: 0, rot: 0 } };
+    const placementOf = (id: string) => at[id] ?? { x: 50, z: 50, rot: 0 };
+    const parts: PartInstance[] = [{ id: "bb", partId: "breadboard830" }];
+    const first = snapPlug({ id: "gyro", partId: "gyro" }, { x: 0, z: 0.5, rot: 0 }, parts, [], placementOf);
+    expect(first?.board).toBe("bb");
+    expect(Object.keys(first!.holes).length).toBe(8);
+    parts.push({ id: "gyro", partId: "gyro", plug: first! });
+    // a second one dropped in the same spot goes beside it
+    const second = snapPlug({ id: "gyro-2", partId: "gyro" }, { x: 0, z: 0.5, rot: 0 }, parts, [], placementOf);
+    expect(second).not.toBeNull();
+    const used = new Set(Object.values(first!.holes));
+    expect(Object.values(second!.holes).some((h) => used.has(h))).toBe(false);
+    // off the board: nothing
+    expect(snapPlug({ id: "x", partId: "gyro" }, { x: 30, z: 0, rot: 0 }, parts, [], placementOf)).toBeNull();
+    // parts with no legs never snap
+    expect(snapPlug({ id: "l", partId: "led" }, { x: 0, z: 0, rot: 0 }, parts, [], placementOf)).toBeNull();
   });
 });

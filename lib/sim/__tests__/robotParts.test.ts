@@ -100,11 +100,18 @@ describe("robot wiring checks", () => {
   });
 
   it("a motor on a board pin, on the battery, and a driver output on a pin", () => {
-    const c = new Circuit([{ id: "mega", partId: "mega" }, { id: "motor", partId: "motor" }, { id: "motor-2", partId: "motor" }, { id: "battery", partId: "battery" }, { id: "mx1508", partId: "mx1508" }]);
+    const c = new Circuit([
+      { id: "mega", partId: "mega" },
+      { id: "motor", partId: "motor" },
+      { id: "motor-2", partId: "motor" },
+      { id: "battery", partId: "battery" },
+      { id: "bb", partId: "breadboard830" },
+      { id: "mx1508", partId: "mx1508", plug: plug("bb", { MA1: "C11", MA2: "C12", MB1: "C13", MB2: "C14", IN1: "G11", IN2: "G12", IN3: "G13", IN4: "G14" }) },
+    ]);
     wire(c, [
       ["mega:D4", "motor:1"],
       ["battery:+", "motor-2:1"],
-      ["mx1508:MA1", "mega:D5"],
+      ["bb:A11", "mega:D5"],
     ]);
     expect(codes(c)).toEqual(expect.arrayContaining(["error:motor-pin", "warning:motor-pin", "error:motor-output"]));
   });

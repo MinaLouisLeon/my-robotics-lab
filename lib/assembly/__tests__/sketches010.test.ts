@@ -65,6 +65,22 @@ describe("0.1.0 sketches on the simulated robot", () => {
     expect(s.state<MotorState>("motor-fl").rpm).toBe(0);
   });
 
+  it("the power switch cuts the circuit off the battery, and the battery stays on", () => {
+    const s = run([{ board: "mega", sketch: "mega_motors" }]);
+    s.setSwitch("switch", false);
+    s.advance(50);
+    expect(s.device<Battery>("battery").on).toBe(true);
+    expect(s.signal("battery:+").v).toBeGreaterThan(7);
+    expect(s.signal("switch:2").v ?? 0).toBe(0);
+    s.sendSerial("mega", "1f");
+    s.advance(1500);
+    expect(lines(s)).toContain("Battery 0.00 V -> too low or switched off. Motors stay off.");
+    expect(s.state<MotorState>("motor-fl").rpm).toBe(0);
+    s.setSwitch("switch", true);
+    s.advance(50);
+    expect(s.signal("switch:2").v).toBeGreaterThan(7);
+  });
+
   it("mega_motors turns only the motor picked (2 = rear-left)", () => {
     const s = run([{ board: "mega", sketch: "mega_motors" }]);
     s.advance(50);

@@ -13,12 +13,12 @@ import type { Placement } from "@/lib/bench/layout";
 import type { PinRef } from "@/lib/sim/circuit";
 import { getPart } from "@/lib/sim/parts";
 import { robotCircuit } from "@/lib/assembly/robotSim";
-import { pinName, type AssemblyStep } from "@/lib/assembly/lessonSteps";
-import { PanelResizer, ToolButton } from "@/components/bench/ui";
-import { usePanelWidth } from "@/components/bench/panelWidth";
+import { pinName, wireKey, type AssemblyStep } from "@/lib/assembly/lessonSteps";
+import { PartsList, SidePanel, ToolButton } from "@/components/bench/ui";
 import { LessonStore, useLesson, type LessonSnapshot } from "./lessonStore";
 import { useRunState, type RobotRunner } from "./robotRunner";
 import { Meter, RobotControls, SerialPanel, BOARDS } from "./RobotRunPanel";
+import { CodeCard } from "@/components/bench/Consoles";
 
 // three.js needs the browser (WebGL), so the 3D scene is never prerendered.
 const RobotBench = dynamic(() => import("./RobotBench"), {
@@ -99,31 +99,19 @@ function Steps({ store, snap }: { store: LessonStore; snap: LessonSnapshot }) {
   );
 }
 
-/** The parts drawer under the bench: what this lesson puts on the robot. */
-function PartsDrawer({ parts }: { parts: { partId: string }[] }) {
+/** The parts panel's list: each kind of part once, with how many. */
+function PartsBody({ parts }: { parts: { partId: string }[] }) {
   const counted = new Map<string, number>();
   for (const p of parts) counted.set(p.partId, (counted.get(p.partId) ?? 0) + 1);
   return (
-    <div className="border-t border-line bg-paper-2 px-4 py-2">
-      <div className="flex gap-px overflow-x-auto rounded-md border border-line bg-line">
-        {counted.size === 0 ? (
-          <div className="flex-1 bg-paper px-3 py-2">
-            <p className="text-sm font-semibold">No new parts</p>
-            <p className="text-xs text-muted">This lesson uses what is already on the robot.</p>
-          </div>
-        ) : (
-          [...counted].map(([partId, n]) => (
-            <div key={partId} className="min-w-44 flex-1 bg-paper px-3 py-2">
-              <p className="text-sm font-semibold">
-                {n > 1 && `${n} × `}
-                {getPart(partId).name}
-              </p>
-              <p className="text-xs text-muted">{getPart(partId).summary}</p>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
+    <PartsList
+      items={[...counted].map(([partId, n]) => ({
+        key: partId,
+        name: `${n > 1 ? `${n} × ` : ""}${getPart(partId).name}`,
+        summary: getPart(partId).summary,
+      }))}
+      empty={{ title: "No new parts", text: "This lesson uses what is already on the robot." }}
+    />
   );
 }
 
@@ -146,10 +134,9 @@ export default function AssemblyWorkbench({
   onLesson: (n: number | null) => void;
 }) {
   const run = useRunState(runner);
-  const panelWidth = usePanelWidth();
   const [tab, setTab] = useState<Tab>("lesson");
-  /** Below the lg breakpoint the panel is a sheet over the bench, opened from the toolbar. */
-  const [sheet, setSheet] = useState(false);
+  /** Below the lg breakpoint each panel is a sheet over the bench, opened from the toolbar: one at a time. */
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [topView, setTopView] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
@@ -206,7 +193,7 @@ export default function AssemblyWorkbench({
 
   return store && lesson && text ? (
     <LessonFrame
-      {...{ frame, full, toggleFull, sheet, setSheet, tab, setTab, topView, setTopView, zoomTip, onPlainWheel, panelWidth }}
+      {...{ frame, full, toggleFull, sheet, setSheet, tab, setTab, topView, setTopView, zoomTip, onPlainWheel }}
       store={store}
       lesson={lesson}
       text={text}
@@ -220,13 +207,24 @@ export default function AssemblyWorkbench({
     />
   ) : (
     <Frame
-      {...{ frame, full, toggleFull, sheet, setSheet, topView, setTopView, zoomTip, panelWidth }}
+      {...{ frame, full, toggleFull, sheet, setSheet, topView, setTopView, zoomTip }}
       lessons={build.lessons}
       current={null}
       onLesson={onLesson}
       runButton={<RunButton disabled title="Open a lesson to run its test" running={false} onClick={() => {}} />}
       extraTools={null}
-      bench={<RobotBench key={version} circuit={whole} home={build.home} runner={runner} topView={topView} wheelZoom={full} onPlainWheel={onPlainWheel} />}
+      bench={
+        <RobotBench
+          key={version}
+          circuit={whole}
+          home={build.home}
+          runner={runner}
+          topView={topView}
+          wheelZoom={full}
+          onPlainWheel={onPlainWheel}
+          notes={wireNotes(build)}
+        />
+      }
       status="The whole robot. Drag to turn · right-drag to move · Ctrl + wheel to zoom · point at a part to see its name."
       panelTitle={
         <>
@@ -251,7 +249,7 @@ export default function AssemblyWorkbench({
           </section>
         </div>
       }
-      drawer={null}
+      drawer={{ title: "The whole robot", body: <PartsBody parts={build.lessons.flatMap((l) => l.parts)} /> }}
     />
   );
 }
@@ -276,13 +274,14 @@ interface FrameState {
   frame: React.RefObject<HTMLDivElement | null>;
   full: boolean;
   toggleFull: () => void;
-  sheet: boolean;
-  setSheet: (v: boolean) => void;
+  sheet: Sheet;
+  setSheet: (v: Sheet) => void;
   topView: boolean;
   setTopView: (v: boolean) => void;
   zoomTip: boolean;
-  panelWidth: number;
 }
+
+type Sheet = "lesson" | "parts" | null;
 
 function LessonFrame({
   store,
@@ -352,7 +351,7 @@ function LessonFrame({
           ? snap.notice
           : wire
             ? removable
-              ? "Wire selected. Press “Remove this wire” to take it out."
+              ? "Wire selected. Press “Remove” on it to take it out, or click one of its ends to move that end."
               : "This wire came with an earlier lesson: it stays."
             : workLeft
               ? "Click a pin or a hole, then a second one: that adds a jumper wire. Click a hovering part to plug it in."
@@ -373,16 +372,6 @@ function LessonFrame({
         <>
           {canRun && <SoundButton runner={runner} />}
           {workLeft && <ToolButton onClick={() => store.doAll()}>Build it for me</ToolButton>}
-          {wire && removable && (
-            <ToolButton
-              onClick={() => {
-                store.removeWire(wire.a, wire.b);
-                setSelectedWire(null);
-              }}
-            >
-              Remove this wire
-            </ToolButton>
-          )}
           <ToolButton onClick={() => store.reset()}>Start over</ToolButton>
         </>
       }
@@ -394,15 +383,22 @@ function LessonFrame({
           topView={f.topView}
           wheelZoom={f.full}
           onPlainWheel={onPlainWheel}
+          layoutKey={snap.resets}
           lesson={{
             floating: snap.floating,
             pending: snap.pending,
             hint: snap.hint,
+            hintN: snap.hintN,
+            onCancel: () => store.cancel(),
             selectedWire,
             onPin: (r) => store.clickPin(r),
             onPlug: (id) => store.plug(id),
             onWire: setSelectedWire,
+            canEdit: (a, b) => snap.removable.has(wireKey(a, b)),
+            onRemoveWire: (a, b) => store.removeWire(a, b),
+            onMoveEnd: (a, b, from, to) => store.moveWireEnd(a, b, from, to),
           }}
+          notes={wireNotes(build)}
         />
       }
       status={status}
@@ -481,16 +477,9 @@ function LessonFrame({
           </div>
         ) : tab === "code" ? (
           text.sketches.length ? (
-            <div className="divide-y divide-line">
+            <div className="space-y-4 p-4">
               {text.sketches.map((s) => (
-                <section key={s.name}>
-                  <p className="px-5 pt-3 text-xs font-semibold uppercase tracking-wide text-muted">
-                    {s.name}.ino{boardOf(s.name) && ` · ${boardOf(s.name)}`}
-                  </p>
-                  <pre className="overflow-x-auto px-5 py-3 font-mono text-[12.5px] leading-relaxed">
-                    <code>{s.code}</code>
-                  </pre>
-                </section>
+                <CodeCard key={s.name} code={s.code} title={`${s.name}.ino${boardOf(s.name) ? ` · ${boardOf(s.name)}` : ""}`} />
               ))}
             </div>
           ) : (
@@ -500,7 +489,7 @@ function LessonFrame({
           <SerialPanel key={lesson.n} runner={runner} watch={lesson.watch} />
         )
       }
-      drawer={<PartsDrawer parts={lesson.parts} />}
+      drawer={{ title: "New in this lesson", body: <PartsBody parts={lesson.parts} /> }}
     />
   );
 }
@@ -514,7 +503,7 @@ function SoundButton({ runner }: { runner: RobotRunner }) {
   );
 }
 
-/** The workbench frame: toolbar, bench with its status line, side panel (a sheet on small screens), parts drawer. */
+/** The workbench frame: toolbar, parts panel, bench with its status line, lesson panel (panels are sheets on small screens). */
 function Frame({
   frame,
   full,
@@ -524,7 +513,6 @@ function Frame({
   topView,
   setTopView,
   zoomTip,
-  panelWidth,
   lessons,
   current,
   onLesson,
@@ -547,7 +535,8 @@ function Frame({
   panelTitle: React.ReactNode;
   tabs?: { tab: Tab; setTab: (t: Tab) => void; serialDot: boolean };
   panel: React.ReactNode;
-  drawer: React.ReactNode;
+  /** The parts panel on the left. */
+  drawer: { title: string; body: React.ReactNode };
 }) {
   return (
     <div ref={frame} className={`flex flex-col bg-paper ${full ? "h-screen" : "h-[calc(100dvh-4rem)] min-h-[640px]"}`}>
@@ -571,7 +560,12 @@ function Frame({
         <div className="flex items-center gap-2">{runButton}</div>
         <div className="ml-auto flex flex-wrap gap-2">
           <span className="lg:hidden">
-            <ToolButton onClick={() => setSheet(!sheet)} pressed={sheet}>
+            <ToolButton onClick={() => setSheet(sheet === "parts" ? null : "parts")} pressed={sheet === "parts"}>
+              Parts
+            </ToolButton>
+          </span>
+          <span className="lg:hidden">
+            <ToolButton onClick={() => setSheet(sheet === "lesson" ? null : "lesson")} pressed={sheet === "lesson"}>
               {current === null ? "Overview panel" : "Lesson panel"}
             </ToolButton>
           </span>
@@ -586,6 +580,22 @@ function Frame({
       </div>
 
       <div className="relative flex min-h-0 flex-1">
+        {/* the parts panel */}
+        <SidePanel
+          side="left"
+          name="Parts"
+          sheet={sheet === "parts"}
+          onCloseSheet={() => setSheet(null)}
+          header={
+            <>
+              <p className="text-sm text-muted">{drawer.title}</p>
+              <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight">Parts</h2>
+            </>
+          }
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto">{drawer.body}</div>
+        </SidePanel>
+
         {/* the bench */}
         <div className="relative min-w-0 flex-1 bg-mat" role="region" aria-label="3D bench with the robot">
           {bench}
@@ -600,30 +610,13 @@ function Frame({
         </div>
 
         {/* side panel */}
-        <aside
-          aria-label={current === null ? "Overview panel" : "Lesson panel"}
-          className={`relative flex shrink-0 flex-col border-l border-line bg-paper lg:w-(--panel-w) max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:w-[min(440px,100%)] max-lg:shadow-2xl ${
-            sheet ? "" : "max-lg:hidden"
-          }`}
-          style={{ "--panel-w": `${panelWidth}px` } as React.CSSProperties}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && sheet) setSheet(false);
-          }}
+        <SidePanel
+          side="right"
+          name={current === null ? "Overview panel" : "Lesson panel"}
+          sheet={sheet === "lesson"}
+          onCloseSheet={() => setSheet(null)}
+          header={panelTitle}
         >
-          <span className="max-lg:hidden">
-            <PanelResizer width={panelWidth} />
-          </span>
-          <div className="relative border-b border-line px-5 py-4">
-            <button
-              type="button"
-              onClick={() => setSheet(false)}
-              aria-label="Close the panel"
-              className="absolute right-3 top-3 h-8 rounded-md border border-line px-2.5 text-sm font-semibold hover:bg-paper-2 lg:hidden"
-            >
-              Close
-            </button>
-            {panelTitle}
-          </div>
           {tabs && (
             <div role="tablist" className="flex gap-1 border-b border-line px-3">
               {(["lesson", "code", "serial"] as Tab[]).map((t) => (
@@ -641,10 +634,19 @@ function Frame({
             </div>
           )}
           <div className={`min-h-0 flex-1 ${tabs?.tab === "serial" ? "flex flex-col" : "overflow-y-auto"}`}>{panel}</div>
-        </aside>
+        </SidePanel>
       </div>
-
-      {drawer}
     </div>
   );
+}
+
+/** What each wire of a robot is for (by wireKey), from its lessons: shown in the wire's pill. */
+const notesCache = new WeakMap<RobotBuild, Map<string, string>>();
+function wireNotes(build: RobotBuild): Map<string, string> {
+  let m = notesCache.get(build);
+  if (!m) {
+    m = new Map(build.lessons.flatMap((l) => l.wires.filter((w) => w[2]).map(([a, b, note]) => [wireKey(a, b), note!] as [string, string])));
+    notesCache.set(build, m);
+  }
+  return m;
 }

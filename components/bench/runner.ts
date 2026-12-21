@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import type { Circuit } from "@/lib/sim/circuit";
 import { Simulation } from "@/lib/sim/runtime";
+import { SerialLog, type SerialLine } from "./serialLog";
 import {
   createDevices,
   type Button,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/sim/devices";
 import { behaviourFor } from "@/lib/course/behaviours";
 import type { PartLook } from "./scene/PartModel";
+import { lookCache, type BenchLive } from "./live";
 
 export interface UnoLook {
   /** The L LED (follows D13). */
@@ -32,6 +34,8 @@ export interface RunInfo {
   running: boolean;
   /** Everything printed, trimmed to the last few hundred lines. */
   serial: string;
+  /** The same, line by line, with the sketch time each line started at. */
+  lines: SerialLine[];
   soundOn: boolean;
   /** Why the sketch was stopped by the bench (not by the student), if it was. */
   note: string | null;
@@ -79,7 +83,8 @@ export class Runner {
 
   private looks = new Map<string, PartLook>();
   private uno: UnoLook = { l: false, tx: false };
-  private info: RunInfo = { running: false, serial: "", soundOn: true, note: null };
+  private info: RunInfo = { running: false, serial: "", lines: [], soundOn: true, note: null };
+  private log = new SerialLog();
   /** How many characters of the sketch's output are already in info.serial. */
   private serialSeen = 0;
 
@@ -143,8 +148,9 @@ export class Runner {
     this.applyInputs();
     this.sim.start(behaviour);
     this.serialSeen = 0;
+    this.log.clear();
     this.wakeAudio();
-    this.setInfo({ running: true, serial: "", note: null });
+    this.setInfo({ running: true, serial: "", lines: [], note: null });
     this.last = performance.now();
     this.publish();
     this.timer = setInterval(this.tick, STEP_MS);
@@ -173,7 +179,8 @@ export class Runner {
   }
 
   clearSerial() {
-    this.setInfo({ serial: "" });
+    this.log.clear();
+    this.setInfo({ serial: "", lines: [] });
   }
 
   setSound(on: boolean) {
@@ -306,9 +313,11 @@ export class Runner {
     const fresh = sim.serialCount - this.serialSeen;
     if (fresh > 0) {
       this.serialSeen = sim.serialCount;
-      let text = this.info.serial + sim.serial.slice(-Math.min(fresh, sim.serial.length));
+      const chunk = sim.serial.slice(-Math.min(fresh, sim.serial.length));
+      let text = this.info.serial + chunk;
       if (text.length > 24_000) text = text.slice(text.indexOf("\n", 4_000) + 1); // keep the last few hundred lines
-      this.setInfo({ serial: text });
+      this.log.add("uno", chunk, sim.now);
+      this.setInfo({ serial: text, lines: this.log.snapshot() });
     }
   }
 
@@ -381,4 +390,16 @@ export function useRunInfo(runner: Runner): RunInfo {
 
 export function useUnoLook(runner: Runner): UnoLook {
   return useSyncExternalStore(runner.subscribe, runner.getUno, runner.getUno);
+}
+
+/** The course runner as the bench scene sees it (plan W11, B3). */
+export function liveOf(runner: Runner): BenchLive {
+  const uno = lookCache((u: UnoLook) => ({ lit: u.l, tx: u.tx }));
+  return {
+    subscribe: (id, fn) => (id === "uno" ? runner.subscribe(fn) : runner.subscribeLook(id, fn)),
+    look: (id) => (id === "uno" ? uno(id, runner.getUno()) : runner.lookOf(id)),
+    press: (id, down) => runner.press(id, down),
+    turn: (id, p) => runner.turn(id, p),
+    knob: (id) => runner.knobOf(id),
+  };
 }

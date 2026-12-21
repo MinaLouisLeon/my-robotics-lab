@@ -283,12 +283,45 @@ Decisions (user, 2026-12-21):
 - **Free build:** offers every part and board (Mega, Uno + TFT, ESP32-S3, 830 breadboard, motors + MX1508, servo,
   sonar, line, PIR, gyro, buttons, WS2812, speaker, battery, switch, MINI560, resistors, capacitors…). Run can pick
   an Uno lesson sketch or a robot test sketch, for the board it runs on.
+- **B5 decisions (2026-12-21):** every part only in the **course page's** Free build (the assembly page stays lessons
+  only). The bench starts with the Uno, which can now be removed; Mega, Uno and ESP32 can be added, one of each.
+  Run: each board on the bench gets its own sketch (Uno lesson or robot test sketch); Run starts them all together,
+  so linked boards (Mega ↔ Uno) talk.
+  More (2026-12-21): parts with legs are dropped on a breadboard and snap to the nearest free holes (refused if they
+  would overlap or share a hole). The mat is course size until a robot part is added, then robot size. Up to 4 of
+  each breadboard; the TFT shield only onto a Uno and removed with it. Boards run as if on USB; motors and servos
+  still need the battery wired.
+  - 2026-12-21: done. Tray offers every part (`lib/bench/free.ts`: `TRAY_PARTS`, `freeMat`, `snapPlug`); store: removable
+    Uno, shield onto the Uno, drag to plug/unplug legs (830 board only); Run: `freeSimulation` + per-board pickers
+    (Uno lessons or robot tests), RobotRunner also lights the course parts. Checked in the browser. Approved by the user.
 
 Steps (each approved before the next):
 - B1. Motor plug fix + left parts panel + collapsible panels (both pages).
+  - ✅ 2026-12-21 (approved).
 - B2. Hole changes: list each proposed change (overlaps, MX1508 outputs, shorter wires), user OKs each; lessons follow.
+  - 2026-12-21: engine check `lib/bench/footprint.ts` (overlaps, wire ends under a part, holes used twice). Approved
+    by the user, all 8: (1) bb1 4.7 kΩ C55→TN47; (2) bb2 2 kΩ A61→TN50, ESP RX wire D61; (3) 470 µF bb1 TP13/TN13,
+    bb2 TP17/TN17; (4) MINI560 input wires A35/A37/A45/A47; (5) MX1508 legs row C (cols 10–15, 20–25), outputs row H
+    (H11–H14, H21–H24), motor wires J11–J14, J21–J24; (6) gyro legs J5–J12 (body over bb2's bottom rails), wires
+    F5/F6/F7/F8/F11; (7) WS2812 VDD/GND wires D41/D42; (8) speaker + wire E55.
+  - 2026-12-21: all 8 applied (robot010.ts, MX1508 output legs + model, lessons 8 and 9 text); the check runs after every lesson in a test. ✅ approved 2026-12-21.
 - B3. One bench engine (merge course and robot scenes; course page unchanged in behaviour).
-- B4. Wire routing: flat breadboard jumpers, low routed bundles around parts; overlap check.
+  - 2026-12-21 (user): the assembly page lets you drag parts and turn them (R) like the course; plugged parts and
+    wires follow their breadboard; "Start over" puts everything back. Runners stay two until B5.
+  - 2026-12-21: done. One scene `components/bench/Bench3D.tsx` (both pages; BenchScene and RobotBench are thin
+    wrappers), one pin map `lib/bench/pins.ts`, one part drawer `scene/AnyPart.tsx`, runners give `liveOf()`.
+    Robot models moved to `components/bench/scene/`. Checked in the browser on both pages. ✅ approved 2026-12-21.
+- B4. Wire routing: flat breadboard jumpers, low routed bundles around parts; overlap check. Done: `lib/bench/routing.ts` (tested), used by the one engine on both pages. ✅ approved 2026-12-21.
 - B5. Free build with every part; Run picks a sketch for its board.
 - B6. Checks: tests, sketch check, lint, build, browser on both pages.
 
+
+2026-12-21: Free build limits confirmed. Breadboards: up to 4 (already in code). Screen shield: one only (kept, the shield sits on the one Uno).
+2026-12-21: Free build Run: Uno lessons only; robot test sketches removed. Mega and ESP32 have nothing to run for now (user will say in the next version).
+2026-12-21: Free build Parts tray has a search box (name and summary, every word must match). Free build only; lesson and assembly lists have none.
+2026-12-21: Breadboard hole flicker fixed: camera near 0.1 -> 1 cm (Bench3D), holes and rail grooves drawn with polygon offset (kit hole(), onTop()).
+2026-12-21: Real parts (user-approved hole changes). From the robot project's kicad/part-dims.md: MX1508 24.7 × 21 mm, motor pads row C / IN1–IN4 row G (#1 cols 15–18, #2 cols 25–28), + − soldered wires to TP3/TN3, TP4/TN4; MINI560 30 × 18 mm on the mat with 4 soldered wires (brain OUT+ → I37, OUT− → TN10; body OUT → bb2 rails); GY-521 20 × 15.7 mm, pins J12 (VCC) … J5 (INT), board over the bottom rails. ESP32-S3 module: size estimated from photos, CHECK. Router: cells next to parts cost a lot instead of blocking (no straight fallback wires). registerParts replaces a re-registered part (dev reload).
+2026-12-21: Selection pill (both pages): over a selected part/board (name, Rotate, Remove in free build), over a clicked wire (ends, the lesson's purpose, Remove), over a clicked wire end on a pin or hole (+ Move this end). Rotate / Remove this part / Remove this wire left the toolbar.
+2026-12-21: W12 tidy wires. Router (lib/bench/routing.ts): no two wires in each other (side-by-side tracks on the mat, on breadboard lanes and columns, no stacking); a later wire arches over an earlier one where they cross (about 3 mm up, 1 cm long, arches close together merge); wires go around parts and breadboards on the mat, never under; flat wires never under a plugged part (or over it when boxed in); wires from pins on plugged parts (MX1508 + −) come off the module onto the board; mat wires leave and arrive straight; full corridors are re-routed. Re-route on drop (Bench3D routes the settled placements). One builder, lib/bench/benchRoutes.ts, used by the bench and by the whole-robot test (robotRouting.test.ts: under, overlap checks). Layout: MINI560s to z −8 and turned (input side towards breadboard 1's power rails), motors 1 cm back (z −13.5), to leave a wire corridor between them.
+2026-12-21: Code and Serial tabs (both pages): dark rounded cards (components/bench/Consoles.tsx). Serial: one entry per printed line, its sketch time (grey) and board name (orange) over the text; blank lines left out; all boards in one list on the assembly page, a board picker beside the send line; Clear under the card. Runners keep the lines with their times (components/bench/serialLog.ts). Code: comments dimmed, sketch file name over each card.
+2026-12-21: Power switch fixed (all pages): its two pins really join (on) or part (off) in the simulation (Simulation.setSwitch on its own copy of the circuit; the bench's checks see switches on). Each switch has its own on/off (Hands.switches); clicking it no longer turns the battery off. The battery pack keeps its own On/Off. Lesson texts say 'power switch'.

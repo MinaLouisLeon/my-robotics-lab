@@ -24,17 +24,42 @@ describe("bench store: free build", () => {
     expect(s.getSnapshot().parts.map((p) => p.id)).toEqual(["uno", "breadboard", "led"]);
     expect(s.getSnapshot().wires).toHaveLength(0);
 
-    s.removePart("uno"); // the Uno stays
-    expect(s.getSnapshot().parts[0].id).toBe("uno");
+    s.removePart("uno"); // the Uno can go too now (plan W11, B5)
+    expect(s.getSnapshot().parts.map((p) => p.id)).toEqual(["breadboard", "led"]);
   });
 
-  it("stops at the limit, and only one breadboard", () => {
+  it("stops at the limit: one of each board, four of the rest", () => {
     const s = new BenchStore("lesson01_blink");
     s.setLesson(FREE);
-    s.addPart("breadboard");
+    s.addPart("uno");
     expect(s.getSnapshot().notice).toMatch(/already one/);
+    for (let i = 0; i < 5; i++) s.addPart("breadboard");
+    expect(s.getSnapshot().parts.filter((p) => p.partId === "breadboard")).toHaveLength(4);
     for (let i = 0; i < 5; i++) s.addPart("buzzer");
     expect(s.getSnapshot().parts.filter((p) => p.partId === "buzzer")).toHaveLength(4);
+  });
+
+  it("robot parts: the mat grows, the screen goes on the Uno, legs snap into the 830 board", () => {
+    const s = new BenchStore("lesson01_blink");
+    s.setLesson(FREE);
+    s.clearBuild();
+    const small = s.getSnapshot().mat;
+    s.addPart("mega");
+    expect(s.getSnapshot().mat.w).toBeGreaterThan(small.w);
+    s.addPart("tft");
+    expect(s.getSnapshot().parts.find((p) => p.id === "tft")?.on).toBe("uno");
+    s.addPart("breadboard830");
+    s.addPart("gyro");
+    const bb = s.getSnapshot().parts.find((p) => p.id === "breadboard830")!.at;
+    s.movePart("gyro", bb.x, bb.z);
+    s.endDrag();
+    expect(s.getSnapshot().parts.find((p) => p.id === "gyro")?.plug?.board).toBe("breadboard830");
+    // pulled out again: it lies on the mat
+    s.movePart("gyro", bb.x, bb.z + 12);
+    expect(s.getSnapshot().parts.find((p) => p.id === "gyro")?.plug).toBeUndefined();
+    // the Uno goes, its shield with it
+    s.removePart("uno");
+    expect(s.getSnapshot().parts.some((p) => p.id === "tft")).toBe(false);
   });
 
   it("keeps the free build and the lesson bench apart", () => {
@@ -81,5 +106,34 @@ describe("bench store: free build", () => {
     s.clickPin("button:OUT");
     expect(s.getSnapshot().pending).toBeNull();
     expect(s.getSnapshot().wires).toHaveLength(2);
+  });
+});
+
+describe("bench store: picking a wire by its end", () => {
+  it("a click on a wired pin picks the wire; Move this end puts that end on the next pin", () => {
+    const s = new BenchStore("lesson03_buttons");
+    expect(s.connectPins("uno:D13", "led:SIG")).toBe(true);
+    s.clickPin("led:SIG");
+    const snap = s.getSnapshot();
+    expect(snap.selectedWire).toBe(snap.wires[0].id);
+    expect(snap.selectedEnd).toBe("led:SIG");
+    s.moveSelectedEnd();
+    expect(s.getSnapshot().moving).toBe("led:SIG");
+    s.clickPin("button:OUT");
+    const w = s.getSnapshot().wires;
+    expect(w).toHaveLength(1);
+    expect([w[0].a, w[0].b].sort()).toEqual(["button:OUT", "uno:D13"]);
+  });
+
+  it("a move that is not allowed keeps the wire where it was", () => {
+    const s = new BenchStore("lesson03_buttons");
+    s.connectPins("uno:D13", "led:SIG");
+    s.connectPins("uno:D12", "button:OUT");
+    s.clickPin("led:SIG");
+    s.moveSelectedEnd();
+    s.clickPin("button:OUT"); // already has a wire
+    const ends = s.getSnapshot().wires.map((x) => [x.a, x.b].sort().join(" "));
+    expect(ends).toContain("led:SIG uno:D13");
+    expect(s.getSnapshot().notice).toMatch(/already has a wire/);
   });
 });

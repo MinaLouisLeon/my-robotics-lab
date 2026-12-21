@@ -22,7 +22,7 @@ Join the brain to the body with the module's **4-wire cable**, and prove that 10
 ## 🧩 Step by step
 1. Upload `link_brain_esp` to the module **by USB-C**, then **unplug USB-C**.
 2. Plug in the two resistors and the 4-wire cable.
-3. Upload `link_brain_mega` to the Mega, switch the battery on, and open the Mega's Serial Monitor.
+3. Upload `link_brain_mega` to the Mega, turn the power switch on, and open the Mega's Serial Monitor.
 
 <!-- sketch:link_brain_esp -->
 

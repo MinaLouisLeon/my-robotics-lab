@@ -7,9 +7,11 @@
 import { useSyncExternalStore } from "react";
 import type { Circuit, PinRef } from "@/lib/sim/circuit";
 import type { Simulation } from "@/lib/sim/runtime";
-import { robotSimulation, startSketches, type SketchOnBoard } from "@/lib/assembly/robotSim";
+import { freeSimulation, robotSimulation, startSketches, type SketchOnBoard } from "@/lib/assembly/robotSim";
 import { Battery, EspModule, Gyro, LineBoard, Pir, PushButton, TftScreen, type MotorState, type PixelState } from "@/lib/assembly/devices";
-import type { ServoState, Ultrasonic } from "@/lib/sim/devices";
+import type { Button, BuzzerState, LedState, OledState, Potentiometer, RgbState, ServoState, Ultrasonic } from "@/lib/sim/devices";
+import { lookCache, type BenchLive, type LiveLook } from "@/components/bench/live";
+import { SerialLog, type SerialLine } from "@/components/bench/serialLog";
 
 const STEP_MS = 15;
 const MAX_STEP_MS = 250;
@@ -18,7 +20,10 @@ const MIN_PRESS_MS = 60;
 
 /** What the student's hands are doing: kept across runs. */
 export interface Hands {
+  /** The battery pack itself on (its own power, whatever the switches do). */
   batteryOn: boolean;
+  /** Power switches turned off, by part id (a switch not listed is on: its two pins joined). */
+  switches: Record<string, boolean>;
   batteryVolts: number;
   line: { L: boolean; M: boolean; R: boolean };
   motion: boolean;
@@ -50,12 +55,19 @@ export interface RobotLook {
   screen?: number;
   /** MINI560: its 5 V is there. */
   on?: boolean;
+  /** Free build, the course's parts: LED brightness, RGB colour, OLED picture, knob position. */
+  brightness?: number;
+  rgb?: RgbState;
+  oled?: OledState;
+  knob?: number;
 }
 
 export interface RunState {
   running: boolean;
   /** The Serial Monitor text of each board. */
   serial: Record<string, string>;
+  /** Every board's output line by line, in the order printed, with the sketch time each line started at. */
+  lines: SerialLine[];
   soundOn: boolean;
   /** Why the bench stopped the run, if it did. */
   note: string | null;
@@ -67,6 +79,7 @@ export interface RunState {
 
 const DEFAULT_HANDS: Hands = {
   batteryOn: true,
+  switches: {},
   batteryVolts: 7.8,
   line: { L: false, M: false, R: false },
   motion: false,
@@ -90,13 +103,32 @@ function hex(p: PixelState): string | null {
 }
 
 function same(a: RobotLook, b: RobotLook): boolean {
-  return a.angle === b.angle && a.servo === b.servo && a.pressed === b.pressed && a.colour === b.colour && a.hz === b.hz && a.screen === b.screen && a.on === b.on && a.rpm === b.rpm;
+  return (
+    a.angle === b.angle &&
+    a.servo === b.servo &&
+    a.pressed === b.pressed &&
+    a.colour === b.colour &&
+    a.hz === b.hz &&
+    a.screen === b.screen &&
+    a.on === b.on &&
+    a.rpm === b.rpm &&
+    a.brightness === b.brightness &&
+    a.rgb?.r === b.rgb?.r &&
+    a.rgb?.g === b.rgb?.g &&
+    a.rgb?.b === b.rgb?.b &&
+    a.oled?.version === b.oled?.version &&
+    a.oled?.on === b.oled?.on &&
+    a.knob === b.knob
+  );
 }
 
 export class RobotRunner {
   private sim: Simulation | null = null;
   private circuit: Circuit | null = null;
   private version = "";
+  /** Free build: any boards (the course's Uno too) and the course's parts. */
+  private free = false;
+  private knobs = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private audio: AudioContext | null = null;
@@ -111,7 +143,10 @@ export class RobotRunner {
   private touchReleaseAt: number | null = null;
 
   private looks = new Map<string, RobotLook>();
-  private state: RunState = { running: false, serial: {}, soundOn: true, note: null, time: 0, meter: {} };
+  private state: RunState = { running: false, serial: {}, lines: [], soundOn: true, note: null, time: 0, meter: {} };
+  private log = new SerialLog();
+  /** How many characters of each board's output are in the log. */
+  private logged = new Map<string, number>();
   private meterAt: PinRef[] = [];
   private lookListeners = new Map<string, Set<() => void>>();
   private listeners = new Set<() => void>();
@@ -166,10 +201,11 @@ export class RobotRunner {
   // ---------- control ----------
 
   /** The robot on the bench (a new version or lesson): nothing running. */
-  setCircuit(circuit: Circuit, version: string) {
+  setCircuit(circuit: Circuit, version: string, free = false) {
     this.stop();
     this.circuit = circuit;
     this.version = version;
+    this.free = free;
     this.sim = null;
     this.publishIdle();
   }
@@ -178,8 +214,9 @@ export class RobotRunner {
   start(runs: readonly SketchOnBoard[]) {
     if (!this.circuit) return;
     this.halt();
-    const sim = robotSimulation(this.circuit);
+    let sim: Simulation;
     try {
+      sim = this.free ? freeSimulation(this.circuit) : robotSimulation(this.circuit);
       startSketches(sim, this.version, runs);
     } catch (e) {
       this.setState({ note: (e as Error).message });
@@ -188,7 +225,9 @@ export class RobotRunner {
     this.sim = sim;
     this.applyHands();
     this.wakeAudio();
-    this.setState({ running: true, serial: {}, note: null, time: 0, meter: {} });
+    this.log.clear();
+    this.logged.clear();
+    this.setState({ running: true, serial: {}, lines: [], note: null, time: 0, meter: {} });
     this.last = performance.now();
     this.publish();
     this.timer = setInterval(this.tick, STEP_MS);
@@ -213,7 +252,8 @@ export class RobotRunner {
   }
 
   clearSerial(board: string) {
-    this.setState({ serial: { ...this.state.serial, [board]: "" } });
+    this.log.clear(board);
+    this.setState({ serial: { ...this.state.serial, [board]: "" }, lines: this.log.snapshot() });
     this.cleared.set(board, this.sim?.serialCountOf(board) ?? 0);
   }
   private cleared = new Map<string, number>();
@@ -232,6 +272,21 @@ export class RobotRunner {
   }
 
   // ---------- the student's hands ----------
+
+  /** Is this power switch on (passing power from its pin 1 to its pin 2)? */
+  switchOn(id: string): boolean {
+    return this.hands.switches[id] !== false;
+  }
+
+  /** Flips a power switch: it joins or cuts its two pins. The battery stays as it is. */
+  toggleSwitch(id: string) {
+    this.setHands({ switches: { ...this.hands.switches, [id]: !this.switchOn(id) } });
+  }
+
+  /** What kind of part this is, on the bench now. */
+  partIdOf(id: string): string | undefined {
+    return this.circuit?.partList.find((p) => p.id === id)?.partId;
+  }
 
   setHands(patch: Partial<Hands>) {
     this.hands = { ...this.hands, ...patch };
@@ -253,9 +308,21 @@ export class RobotRunner {
     this.releaseAt.delete(id);
     if (down && sim) this.pressStart.set(id, sim.now);
     this.pressed.set(id, down);
-    if (sim?.hasDevice(id)) sim.device<PushButton>(id).press(down);
+    if (sim?.hasDevice(id)) sim.device<PushButton | Button>(id).press(down);
     if (sim) this.publish();
     else this.publishIdle();
+  }
+
+  /** Free build: a knob dragged to a position (0…1). */
+  turn(id: string, position: number) {
+    const p = Math.max(0, Math.min(1, position));
+    this.knobs.set(id, p);
+    if (this.sim?.hasDevice(id)) this.sim.device<Potentiometer>(id).turn(p);
+    if (this.sim) this.publish();
+    else this.publishIdle();
+  }
+  knobOf(id: string) {
+    return this.knobs.get(id) ?? 0.5;
   }
 
   /** The student presses the TFT at (x, y) in panel pixels (320 × 240, landscape), or lets go (null). */
@@ -276,6 +343,10 @@ export class RobotRunner {
     if (!sim || !this.circuit) return;
     const h = this.hands;
     for (const p of this.circuit.partList) {
+      if (p.partId === "switch") {
+        sim.setSwitch(p.id, h.switches[p.id] !== false);
+        continue;
+      }
       if (!sim.hasDevice(p.id)) continue;
       switch (p.partId) {
         case "battery": {
@@ -303,6 +374,12 @@ export class RobotRunner {
         case "pushbutton":
           sim.device<PushButton>(p.id).press(this.pressed.get(p.id) ?? false);
           break;
+        case "button":
+          sim.device<Button>(p.id).press(this.pressed.get(p.id) ?? false);
+          break;
+        case "pot":
+          sim.device<Potentiometer>(p.id).turn(this.knobOf(p.id));
+          break;
         case "esp32":
           sim.device<EspModule>(p.id).camera = h.camera;
           break;
@@ -328,7 +405,7 @@ export class RobotRunner {
       if (sim.now >= at) {
         this.releaseAt.delete(id);
         this.pressed.set(id, false);
-        if (sim.hasDevice(id)) sim.device<PushButton>(id).press(false);
+        if (sim.hasDevice(id)) sim.device<PushButton | Button>(id).press(false);
       }
     }
     if (this.touchReleaseAt !== null && sim.now >= this.touchReleaseAt) {
@@ -376,8 +453,27 @@ export class RobotRunner {
           this.setLook(p.id, { servo: Math.round(sim.state<ServoState>(p.id).angle) });
           break;
         case "pushbutton":
+        case "button":
           this.setLook(p.id, { pressed: this.pressed.get(p.id) ?? false });
           break;
+        case "led":
+          this.setLook(p.id, { brightness: sim.state<LedState>(p.id).brightness });
+          break;
+        case "rgb":
+          this.setLook(p.id, { rgb: sim.state<RgbState>(p.id) });
+          break;
+        case "oled":
+          this.setLook(p.id, { oled: sim.state<OledState>(p.id) });
+          break;
+        case "pot":
+          this.setLook(p.id, { knob: this.knobOf(p.id) });
+          break;
+        case "buzzer": {
+          const hz = sim.state<BuzzerState>(p.id).hz;
+          this.setLook(p.id, { hz });
+          this.voice(p.id, hz);
+          break;
+        }
         case "ws2812":
           this.setLook(p.id, { colour: hex(sim.state<PixelState>(p.id)) });
           break;
@@ -397,6 +493,7 @@ export class RobotRunner {
     }
     const serial: Record<string, string> = {};
     let changed = false;
+    let linesChanged = false;
     for (const c of sim.cores) {
       const seen = this.cleared.get(c.id) ?? 0;
       const total = sim.serialCountOf(c.id);
@@ -404,6 +501,12 @@ export class RobotRunner {
       const fresh = Math.min(text.length, total - seen);
       serial[c.id] = fresh > 0 ? text.slice(text.length - fresh) : "";
       if (serial[c.id] !== this.state.serial[c.id]) changed = true;
+      const news = total - (this.logged.get(c.id) ?? 0);
+      if (news > 0) {
+        this.log.add(c.id, text.slice(text.length - Math.min(news, text.length)), sim.now);
+        this.logged.set(c.id, total);
+        linesChanged = true;
+      }
     }
     const meter: Record<string, number | null> = {};
     for (const r of this.meterAt) {
@@ -412,14 +515,19 @@ export class RobotRunner {
       if (meter[r] !== this.state.meter[r]) changed = true;
     }
     const time = Math.floor(sim.now / 100) * 100;
-    if (changed || time !== this.state.time) this.setState({ serial, time, meter });
+    if (changed || linesChanged || time !== this.state.time) this.setState({ serial, time, meter, ...(linesChanged ? { lines: this.log.snapshot() } : {}) });
   }
 
   /** Not running: parts show the student's inputs, everything else dark. */
   private publishIdle() {
     if (!this.circuit) return;
     for (const p of this.circuit.partList) {
-      if (p.partId === "pushbutton") this.setLook(p.id, { pressed: this.pressed.get(p.id) ?? false });
+      if (p.partId === "pushbutton" || p.partId === "button") this.setLook(p.id, { pressed: this.pressed.get(p.id) ?? false });
+      else if (p.partId === "pot") this.setLook(p.id, { knob: this.knobOf(p.id) });
+      else if (p.partId === "led") this.setLook(p.id, { brightness: 0 });
+      else if (p.partId === "rgb") this.setLook(p.id, { rgb: { r: 0, g: 0, b: 0 } });
+      else if (p.partId === "oled") this.setLook(p.id, {});
+      else if (p.partId === "buzzer") this.setLook(p.id, { hz: 0 });
       else if (p.partId === "motor") this.setLook(p.id, { angle: this.lookOf(p.id).angle ?? 0, rpm: 0 });
       else if (p.partId === "ws2812") this.setLook(p.id, { colour: null });
       else if (p.partId === "speaker") this.setLook(p.id, { hz: 0 });
@@ -474,4 +582,44 @@ export function useRunState(runner: RobotRunner): RunState {
 }
 export function useHands(runner: RobotRunner): Hands {
   return useSyncExternalStore(runner.subscribeHands, runner.getHands, runner.getHands);
+}
+
+/** The robot runner as the bench scene sees it (plan W11, B3): robot looks in the scene's shape, the hands' parts too. */
+export function liveOf(runner: RobotRunner): BenchLive {
+  const look = lookCache(
+    (l: RobotLook, h: Hands, on: boolean): LiveLook => ({
+      angle: l.servo,
+      wheel: l.angle,
+      pressed: l.pressed,
+      colour: l.colour,
+      hz: l.hz,
+      screenVersion: l.screen,
+      on,
+      distance: h.distance,
+      brightness: l.brightness,
+      rgb: l.rgb,
+      screen: l.oled,
+      position: l.knob,
+    }),
+  );
+  return {
+    subscribe: (id, fn) => {
+      const a = runner.subscribeLook(id, fn);
+      const b = runner.subscribeHands(fn);
+      return () => {
+        a();
+        b();
+      };
+    },
+    // a switch shows its own position; everything else that shows "on" follows the battery pack
+    look: (id) => look(id, runner.lookOf(id), runner.getHands(), runner.partIdOf(id) === "switch" ? runner.switchOn(id) : runner.getHands().batteryOn),
+    press: (id, down) => runner.press(id, down),
+    turn: (id, p) => runner.turn(id, p),
+    knob: (id) => runner.knobOf(id),
+    toggle: (id) => {
+      if (runner.partIdOf(id) === "switch") runner.toggleSwitch(id);
+    },
+    touch: (p) => runner.touchScreen(p),
+    screenPixels: (id) => runner.screenPixels(id),
+  };
 }

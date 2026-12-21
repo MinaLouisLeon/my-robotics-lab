@@ -3,13 +3,14 @@
 // The robot bench's side-panel pieces (plan W10): the student's hands on the robot, each board's Serial Monitor
 // (with a send line, as in the Arduino IDE) and lesson 1's meter. Run itself sits in the toolbar.
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { SerialCard } from "@/components/bench/Consoles";
 import { useHands, useRunState, type RobotRunner } from "./robotRunner";
 
 export const BOARDS: { id: string; name: string }[] = [
-  { id: "mega", name: "Mega" },
-  { id: "uno", name: "Uno (screen)" },
-  { id: "esp32", name: "ESP32-S3" },
+  { id: "mega", name: "Arduino Mega 2560" },
+  { id: "uno", name: "Arduino Uno R3 (screen)" },
+  { id: "esp32", name: "ESP32-S3 camera" },
 ];
 
 function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
@@ -47,7 +48,7 @@ function Slider({ label, value, min, max, step, shown, onChange }: { label: stri
 }
 
 /** The student's hands on the robot: only for the parts that are on the bench. */
-export function RobotControls({ runner, parts }: { runner: RobotRunner; parts: { partId: string }[] }) {
+export function RobotControls({ runner, parts }: { runner: RobotRunner; parts: { id: string; partId: string }[] }) {
   const h = useHands(runner);
   const has = (id: string) => parts.some((p) => p.partId === id);
   return (
@@ -57,7 +58,7 @@ export function RobotControls({ runner, parts }: { runner: RobotRunner; parts: {
       <div className="mt-2 space-y-3">
         {has("battery") && (
           <>
-            <Row label="Battery switch">
+            <Row label="Battery pack">
               <Toggle on={h.batteryOn} onChange={(v) => runner.setHands({ batteryOn: v })}>
                 {h.batteryOn ? "On" : "Off"}
               </Toggle>
@@ -65,6 +66,15 @@ export function RobotControls({ runner, parts }: { runner: RobotRunner; parts: {
             <Slider label="Battery" value={h.batteryVolts} min={5} max={8.6} step={0.1} shown={`${h.batteryVolts.toFixed(1)} V`} onChange={(v) => runner.setHands({ batteryVolts: v })} />
           </>
         )}
+        {parts
+          .filter((p) => p.partId === "switch")
+          .map((p, i, all) => (
+            <Row key={p.id} label={all.length > 1 ? `Power switch ${i + 1}` : "Power switch"}>
+              <Toggle on={h.switches[p.id] !== false} onChange={() => runner.toggleSwitch(p.id)}>
+                {h.switches[p.id] !== false ? "On" : "Off"}
+              </Toggle>
+            </Row>
+          ))}
         {has("line") && (
           <Row label="Line board over black">
             {(["L", "M", "R"] as const).map((k) => (
@@ -113,48 +123,32 @@ export function RobotControls({ runner, parts }: { runner: RobotRunner; parts: {
   );
 }
 
-/** One Serial Monitor per board, with a send line (line ending "Newline", as the test sketches ask). */
-export function SerialPanel({ runner, watch }: { runner: RobotRunner; watch?: string }) {
+/** The boards' Serial Monitors as one: each line with its time and board. A send line (line ending "Newline", as the
+ * test sketches ask) to the board picked beside it. */
+export function SerialPanel({ runner, watch, boards = BOARDS }: { runner: RobotRunner; watch?: string; boards?: { id: string; name: string }[] }) {
   const state = useRunState(runner);
-  const [board, setBoard] = useState(watch ?? "mega");
+  const [picked, setBoard] = useState(watch ?? boards[0]?.id ?? "mega");
+  const board = boards.some((b) => b.id === picked) ? picked : (boards[0]?.id ?? picked);
   const [line, setLine] = useState("");
-  const box = useRef<HTMLPreElement>(null);
-  const text = state.serial[board] ?? "";
-  useEffect(() => {
-    const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [text]);
+  const nameOf = (id: string) => boards.find((b) => b.id === id)?.name ?? id;
   function send(e: React.FormEvent) {
     e.preventDefault();
     runner.send(board, line + "\n");
     setLine("");
   }
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1 border-b border-line px-3 py-1.5 text-xs">
-        <div role="tablist" aria-label="Board" className="flex gap-1">
-          {BOARDS.map((b) => (
-            <button
-              key={b.id}
-              role="tab"
-              aria-selected={board === b.id}
-              onClick={() => setBoard(b.id)}
-              className={`rounded px-2 py-1 font-semibold ${board === b.id ? "bg-ink text-paper" : "text-muted hover:bg-paper-2 hover:text-ink"}`}
-            >
-              {b.name}
-              {(state.serial[b.id] ?? "") && board !== b.id ? " •" : ""}
-            </button>
-          ))}
-        </div>
-        <span className="ml-auto text-muted max-sm:hidden">115200 baud</span>
-        <button type="button" onClick={() => runner.clearSerial(board)} className="rounded px-2 py-1 font-semibold text-ink hover:bg-paper-2">
-          Clear
-        </button>
-      </div>
-      <pre ref={box} aria-live="polite" className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-5 py-3 font-mono text-[12.5px] leading-relaxed">
-        {text.replace(/[^\n\x20-\x7e]/g, "·") || (state.running ? "" : "Press Run to start the test. What the board prints shows here.")}
-      </pre>
-      <form onSubmit={send} className="flex gap-2 border-t border-line px-3 py-2">
+    <div className="flex h-full flex-col p-4">
+      <SerialCard lines={state.lines} nameOf={nameOf} empty={state.running ? "Waiting for the boards to print…" : "Press Run to see what the boards print."} />
+      <form onSubmit={send} className="mt-3 flex gap-2">
+        {boards.length > 1 && (
+          <select value={board} onChange={(e) => setBoard(e.target.value)} aria-label="Send to which board" className="h-9 max-w-[9rem] rounded-md border border-line bg-paper px-1 text-sm">
+            {boards.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name.replace(/^Arduino /, "")}
+              </option>
+            ))}
+          </select>
+        )}
         <input
           value={line}
           onChange={(e) => setLine(e.target.value)}
@@ -167,6 +161,11 @@ export function SerialPanel({ runner, watch }: { runner: RobotRunner; watch?: st
           Send
         </button>
       </form>
+      {state.lines.length > 0 && (
+        <button type="button" onClick={() => boards.forEach((b) => runner.clearSerial(b.id))} className="mt-2 self-end rounded px-2 py-1 text-xs font-semibold text-muted hover:bg-paper-2 hover:text-ink">
+          Clear
+        </button>
+      )}
     </div>
   );
 }

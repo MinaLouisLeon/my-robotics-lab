@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { BB830, bb830LocalHoles } from "@/lib/bench/robotLayout";
 import { PITCH } from "@/lib/bench/layout";
 import { holeGridPos } from "@/lib/sim/parts";
-import { boxGeo, hole, Instanced, plastic, RBox, Silkscreen, type SilkText, type V3 } from "@/components/bench/scene/kit";
+import { boxGeo, hole, Instanced, onTop, plastic, RBox, Silkscreen, type SilkText, type V3 } from "@/components/bench/scene/kit";
 
 const { w: W, d: D, h: H, columns: COLS, railHoles: RAIL } = BB830;
 const colX = (c: number) => holeGridPos(`A${c}`, COLS, RAIL)![0] * PITCH;
@@ -51,7 +51,7 @@ export default function Breadboard830Model({ pins }: { pins?: React.ReactNode })
       </mesh>
       {/* grooves that set the rails apart */}
       {[-1, 1].map((sz) => (
-        <mesh key={sz} position={[0, H + 0.001, sz * 1.68]} rotation={[-Math.PI / 2, 0, 0]} material={plastic("#e2ded3", 0.6)}>
+        <mesh key={sz} position={[0, H + 0.001, sz * 1.68]} rotation={[-Math.PI / 2, 0, 0]} material={onTop("#e2ded3", 0.6)}>
           <planeGeometry args={[W - 0.3, 0.05]} />
         </mesh>
       ))}
