@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* the bench and panels live in the shared core: Tailwind must read their class names too */
+@source "../../../packages/core";
 
 /* iCodeJuniors: a cutting mat on a workbench. Paper panels, slate ink,
    jumper-wire yellow for the one action colour. */

@@ -1,5 +1,5 @@
-import Workbench from "@/components/bench/Workbench";
-import { loadLessons } from "@/lib/course/lessons";
+import Workbench from "@icodejuniors/core/components/bench/Workbench";
+import { loadLessons } from "@/lib/content";
 
 export default function Home() {
   const lessons = loadLessons();

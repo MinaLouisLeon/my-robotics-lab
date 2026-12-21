@@ -13,6 +13,7 @@
     "sync:robot": "node tools/sync-robot.mjs"
   },
   "dependencies": {
+    "@icodejuniors/core": "0.1.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "next": "16.5.3",
