@@ -1,0 +1,43 @@
+# When a desktop release is published, points its latest.json at the release's plain download links.
+#
+# tauri-action writes API addresses (api.github.com/.../releases/assets/<id>): they also work for drafts, but every
+# download through them counts against GitHub's 60 requests an hour per network for anonymous callers, so a classroom
+# behind one school connection could not all update in the same hour. The github.com/.../releases/download/<tag>/<file>
+# links have no such limit, and only become final when the release is published. The signatures are unchanged: they
+# sign the files, not their addresses.
+name: Desktop release published
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  download-links:
+    if: startsWith(github.event.release.tag_name, 'desktop-v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+      RELEASE_ID: ${{ github.event.release.id }}
+    steps:
+      - name: Rewrite latest.json with download links
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --jq '.[] | [.id, .browser_download_url] | @tsv' > assets.tsv
+          node - <<'EOF'
+          const fs = require("fs");
+          const links = new Map(fs.readFileSync("assets.tsv", "utf8").trim().split("\n").map((l) => l.split("\t")));
+          const json = JSON.parse(fs.readFileSync("latest.json", "utf8"));
+          for (const [platform, entry] of Object.entries(json.platforms)) {
+            const id = entry.url.match(/\/releases\/assets\/(\d+)$/)?.[1];
+            if (!id) continue; // already a download link
+            if (!links.has(id)) throw new Error(`${platform}: asset ${id} is not in this release`);
+            entry.url = links.get(id);
+            console.log(`${platform}: ${entry.url}`);
+          }
+          fs.writeFileSync("latest.json", JSON.stringify(json, null, 2) + "\n");
+          EOF
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" latest.json --clobber
