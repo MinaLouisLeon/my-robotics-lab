@@ -1,0 +1,83 @@
+# Builds the desktop app's installers (advanced-plan.md, step A4) and puts them in a draft GitHub release, with the
+# signed update files (latest.json and .sig) that installed apps read. Publishing the draft is what makes installed
+# apps see the new version.
+#
+# Start it by pushing a tag that matches the version in apps/desktop/package.json:
+#   git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
+#
+# Needs the repository secret TAURI_SIGNING_PRIVATE_KEY: the update signing key (its public half is in
+# apps/desktop/src-tauri/tauri.conf.json). Code signing of the installers themselves is step A5.
+name: Desktop release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: macos-latest
+            args: "--target universal-apple-darwin"
+          - os: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the app version
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "desktop-v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} but apps/desktop/package.json says ${version}"
+            exit 1
+          fi
+
+      - name: Linux libraries for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          projectPath: apps/desktop
+          tauriScript: npm run tauri
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_name }}
+          releaseName: "iCodeJuniorsAdvanced __VERSION__"
+          releaseBody: "Download the installer for your computer below. Installed apps update themselves once this release is published."
+          releaseDraft: true
+          prerelease: false
+          updaterJsonPreferNsis: true
