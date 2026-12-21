@@ -15,7 +15,7 @@ let changed = 0;
 let differ = 0;
 
 for (const v of VERSIONS) {
-  const src = join(process.env.ROBOT_SRC ?? join(ROOT, "..", "icode-kids", "iCodeJuniorsV1"), `v${v}`, "tests");
+  const src = join(process.env.ROBOT_SRC ?? join(ROOT, "..", "..", "..", "icode-kids", "iCodeJuniorsV1"), `v${v}`, "tests");
   const dest = join(ROOT, "content", "assembly", v, "sketches");
   if (!existsSync(src)) {
     console.log(`sync-robot: ${src} not found: keeping the committed copies for ${v}.`);

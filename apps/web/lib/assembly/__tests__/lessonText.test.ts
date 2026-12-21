@@ -6,7 +6,7 @@ import { ROBOT_010_LESSONS } from "../robot010";
 import { ROBOT_SKETCHES } from "../robotSim";
 
 const lessons = loadAssemblyLessons("0.1.0");
-const SRC = join(process.cwd(), "..", "icode-kids", "iCodeJuniorsV1", "v0.1.0", "tests");
+const SRC = join(process.cwd(), "..", "..", "..", "icode-kids", "iCodeJuniorsV1", "v0.1.0", "tests");
 
 describe("the 0.1.0 lesson texts", () => {
   it("are numbered and titled like the robot's lesson data", () => {

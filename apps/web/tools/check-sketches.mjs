@@ -54,7 +54,7 @@ const BOARD = {
 };
 const boardOf = (name) =>
   /^(mega_|link_brain_mega|link_screen_mega)/.test(name) ? "mega" : /^(uno_|link_screen_uno)/.test(name) ? "uno" : /^(esp_|link_brain_esp)/.test(name) ? "esp" : null;
-const ROBOT_SRC = process.env.ROBOT_SRC ?? join(ROOT, "..", "icode-kids", "iCodeJuniorsV1", "v0.1.0", "tests");
+const ROBOT_SRC = process.env.ROBOT_SRC ?? join(ROOT, "..", "..", "..", "icode-kids", "iCodeJuniorsV1", "v0.1.0", "tests");
 if (only !== "--course" && existsSync(ASSEMBLY)) {
   for (const version of readdirSync(ASSEMBLY).filter((v) => /^\d+\.\d+\.\d+$/.test(v))) {
     const dir = join(ASSEMBLY, version, "sketches");
