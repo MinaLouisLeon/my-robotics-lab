@@ -12,12 +12,14 @@ Show the distance on a 128 × 64 pixel **OLED** screen, in big numbers with a ba
 | **A4** | OLED **SDA** | I²C data |
 | **5V / D7 / D8 / GND** | HC-SR04 **VCC / TRIG / ECHO / GND** | the distance, like lesson 7 |
 
+**Sharing 5V and GND:** each Uno pin takes only one jumper wire. Run one wire from the Uno's **5V** to the breadboard's **+ rail** (red line) and one from **GND** to the **− rail** (blue line). Then wire each part's VCC and GND to holes on those rails: every hole along a rail is connected.
+
 ## 💡 New ideas
 | Code | What it means |
 |---|---|
 | **I²C** | A bus: many devices share 2 wires (SDA, SCL). Each has an **address**; this screen is `0x3C`. |
 | `Adafruit_SSD1306 screen(128, 64, &Wire, -1);` | An object for the screen: size, the I²C bus, no reset pin. |
-| `screen.begin(…)` | Start the screen. Returns `false` if it is not found, so **always check it**. |
+| `screen.begin(…)` | Start the screen. It sets aside 1 KB of the Uno's memory for the picture and returns `false` only if that memory is not free, so **always check it**. It does **not** notice a screen that is missing or wired wrong. |
 | `clearDisplay()`, `setCursor()`, `print()`, `fillRect()` | Draw into a picture in the Uno's memory… |
 | `display()` | …then send the whole picture to the screen at once. |
 | `F("text")` | Keep fixed text in flash memory, not in the Uno's tiny 2 KB of RAM. |
@@ -51,7 +53,7 @@ void setup() {
   Serial.begin(9600);
 
   if (!screen.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {   // 0x3C: the screen's I²C address
-    Serial.println(F("Screen not found: check SDA -> A4 and SCL -> A5"));
+    Serial.println(F("Screen failed to start: not enough memory"));
     while (true) { }                                  // stop here
   }
   screen.setTextColor(SSD1306_WHITE);
@@ -85,7 +87,7 @@ void loop() {
 ## ▶ Try it
 The screen shows "Distance", the number in big letters and a bar that grows as your hand moves away.
 
-**Not working?** "Screen not found" on the Serial Monitor → check SDA → A4 and SCL → A5. (Some screens use address `0x3D`.)
+**Screen stays dark?** The sketch cannot tell: `begin()` still says yes. Check SDA → A4 and SCL → A5 (swapped is the usual mistake), and VCC and GND. (Some screens use address `0x3D`.) "Screen failed to start" on the Serial Monitor means the Uno ran out of memory: shorten long `Serial.print("…")` texts or wrap them in `F()`.
 
 ## 🔍 Read the error
 Remove `screen.display();`. **No error**, but the screen stays black: you drew the picture in memory and never sent it. When nothing happens, ask: "did I send it?"

@@ -23,7 +23,7 @@ void setup() {
   Serial.begin(9600);
 
   if (!screen.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {   // 0x3C: the screen's I²C address
-    Serial.println(F("Screen not found: check SDA -> A4 and SCL -> A5"));
+    Serial.println(F("Screen failed to start: not enough memory"));
     while (true) { }                                  // stop here
   }
   screen.setTextColor(SSD1306_WHITE);

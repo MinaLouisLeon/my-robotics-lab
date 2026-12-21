@@ -14,6 +14,8 @@ Everything from the standard bench except the LEDs:
 | **GND / 5V / D10** | servo **brown / red / orange** |
 | **GND / 5V / A5 / A4** | OLED **GND / VCC / SCL / SDA** |
 
+**Sharing 5V and GND:** each Uno pin takes only one jumper wire. Run one wire from the Uno's **5V** to the breadboard's **+ rail** (red line) and one from **GND** to the **− rail** (blue line). Then wire each part's VCC and GND to holes on those rails: every hole along a rail is connected.
+
 ## 💡 New ideas
 | Code | What it means |
 |---|---|
@@ -110,7 +112,7 @@ void setup() {
   Serial.begin(9600);
 
   if (!screen.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println(F("Screen not found: check SDA -> A4 and SCL -> A5"));
+    Serial.println(F("Screen failed to start: not enough memory"));
     while (true) { }
   }
   screen.setTextColor(SSD1306_WHITE);
