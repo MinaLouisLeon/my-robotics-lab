@@ -5,14 +5,15 @@ A website where students wire an Arduino Uno on a 3D workbench, read the code an
 ## Layout
 One repository, two apps (npm workspaces, [advanced-plan.md](advanced-plan.md) Phase A):
 - `apps/web`: the website (Next.js static export). Vercel builds this folder.
-- `apps/desktop`: iCodeJuniorsAdvanced, the Tauri desktop app (from step A3)
-- `packages/core`: the code both apps share: the simulator, bench, parts, wire router and the 3D bench and panels (`@icodejuniors/core`)
+- `apps/desktop`: iCodeJuniorsAdvanced, the Tauri 2 desktop app ([its README](apps/desktop/README.md))
+- `packages/core`: the code both apps share: the simulator, bench, parts, wire router, the 3D bench and panels, and the theme (`@icodejuniors/core`)
 
 ## Develop
 Run from the repository root. `dev`, `build` and `check:sketches` run in `apps/web`; `test`, `lint` and `typecheck` run in every workspace.
 ```
 npm install
 npm run dev        # http://localhost:3000
+npm run desktop    # the desktop app's window (needs Rust)
 npm run build      # static export into apps/web/out/ (plan W6)
 npm run lint
 npm test           # simulation and wiring tests (Vitest), in the core and the web app
